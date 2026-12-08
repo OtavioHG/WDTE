@@ -273,6 +273,9 @@ class WDTECase(unittest.TestCase):
         restored = Path(self.tmp.name) / "new.sqlite"
         copy_database(db_path(), copy)
         verify(copy)
+        with closing(sqlite3.connect(copy)) as snapshot:
+            self.assertEqual(snapshot.execute("PRAGMA journal_mode").fetchone()[0], "delete")
+        self.assertFalse(copy.with_name(copy.name + "-wal").exists())
         result = subprocess.run([sys.executable, "-m", "wdte", "restore", str(copy)],
                                 env={**os.environ, "WDTE_DB": str(restored)}, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)

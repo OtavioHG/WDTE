@@ -51,6 +51,7 @@ def copy_database(source, destination, *, overwrite=False):
         with (closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as src,
               closing(sqlite3.connect(temporary)) as dst):
             src.backup(dst)
+            dst.execute("PRAGMA journal_mode=DELETE")
         verify(temporary)
         if overwrite:
             if destination.exists():
