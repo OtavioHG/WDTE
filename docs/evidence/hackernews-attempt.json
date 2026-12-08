@@ -1,0 +1,9 @@
+[
+  {
+    "source": "hackernews",
+    "status": "DEGRADED",
+    "fetched": 0,
+    "inserted": 0,
+    "message": "Falha de resolução DNS."
+  }
+]

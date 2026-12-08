@@ -1,0 +1,4 @@
+hackernews_exit=3
+playwright_exit=1
+dom_exit=0
+telegram_no_credentials_exit=1

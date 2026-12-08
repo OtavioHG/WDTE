@@ -1,0 +1,16 @@
+{
+  "fixture": "MOCK",
+  "python": "3.14.10",
+  "logical_cpu": 4,
+  "documents": 1000,
+  "batch_size": 100,
+  "batches": 10,
+  "initialization_ms": 2.55,
+  "ingestion_ms": 78.2,
+  "analysis_ms": 168.87,
+  "opportunities": 10,
+  "ranking_p50_ms": 1.0,
+  "ranking_p95_ms": 1.18,
+  "peak_rss_kib": 34352,
+  "sqlite_bytes": 851968
+}

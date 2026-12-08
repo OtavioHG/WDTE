@@ -1,0 +1,81 @@
+{
+  "database": "<local>/GENERAL_DIVINO/WDTE/wdte-2.0/data/wdte.sqlite",
+  "integrity": "ok",
+  "dashboard_built": true,
+  "python": "3.14.10",
+  "telegram_configured": false,
+  "connectors": {
+    "capterra": {
+      "configured": false,
+      "status": "NOT_CONFIGURED"
+    },
+    "demo": {
+      "configured": false,
+      "status": "MOCK"
+    },
+    "custom": {
+      "configured": false,
+      "status": "NOT_CONFIGURED"
+    },
+    "forums": {
+      "configured": false,
+      "status": "NOT_CONFIGURED"
+    },
+    "g2": {
+      "configured": false,
+      "status": "NOT_CONFIGURED"
+    },
+    "github-discussions": {
+      "configured": false,
+      "status": "NOT_CONFIGURED"
+    },
+    "github": {
+      "configured": false,
+      "status": "NOT_CONFIGURED"
+    },
+    "hackernews": {
+      "configured": true,
+      "status": "DEGRADED"
+    },
+    "import": {
+      "configured": false,
+      "status": "NOT_CONFIGURED"
+    },
+    "indiehackers": {
+      "configured": false,
+      "status": "NOT_CONFIGURED"
+    },
+    "problemo": {
+      "configured": false,
+      "status": "NOT_CONFIGURED"
+    },
+    "producthunt": {
+      "configured": false,
+      "status": "NOT_CONFIGURED"
+    },
+    "rss": {
+      "configured": false,
+      "status": "NOT_CONFIGURED"
+    },
+    "reclameaqui": {
+      "configured": false,
+      "status": "NOT_CONFIGURED"
+    },
+    "reddit": {
+      "configured": false,
+      "status": "NOT_CONFIGURED"
+    },
+    "stackoverflow": {
+      "configured": false,
+      "status": "NOT_CONFIGURED"
+    },
+    "trustpilot": {
+      "configured": false,
+      "status": "NOT_CONFIGURED"
+    },
+    "voicepit": {
+      "configured": false,
+      "status": "NOT_CONFIGURED"
+    }
+  }
+}

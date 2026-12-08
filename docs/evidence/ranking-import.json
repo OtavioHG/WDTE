@@ -1,0 +1,201 @@
+{
+  "items": [
+    {
+      "id": 2,
+      "title": "Ask HN · Backup e restauração granular no Linux",
+      "score": 43,
+      "confidence": 18,
+      "priority": "Investigar",
+      "frequency": 1,
+      "generated_at": "2026-12-08T22:59:53.373626+00:00",
+      "detail": {
+        "origin": "IMPORT",
+        "problem": "I'm ok to pay for it",
+        "category": "backup",
+        "audience": "Incerto; confirmar nos relatos e em entrevistas",
+        "solution": "Verificador local de cópias e restaurações",
+        "differentials": "Hipótese: fluxo local e auditável. Comparar com produtos existentes.",
+        "business_model": "Hipótese para teste: serviço de implantação ou licença. Preço e receita desconhecidos.",
+        "technologies": [
+          "Python",
+          "SQLite"
+        ],
+        "difficulty": "média",
+        "effort_hours": 24,
+        "fit": {
+          "interesse": false,
+          "executavel": false,
+          "competencias_em_comum": [],
+          "semanas_estimadas": 5,
+          "dificuldade": "média",
+          "orcamento_informado": 0,
+          "custo": "Protótipo local com software livre; custos de operação e pesquisa não estimados."
+        },
+        "risks": [
+          "Testar alertas de falha, exclusão acidental e compatibilidade com o formato de backup.",
+          "Viés de fonte e sinais de demanda insuficientes para estimar mercado."
+        ],
+        "validation": [
+          "Entrevistar três pessoas que executam esse fluxo.",
+          "Comparar alternativas e registrar fontes, preços públicos e lacunas.",
+          "Medir tempo ou retrabalho antes/depois; testar uma oferta piloto com adesão explícita."
+        ],
+        "mvp": [
+          "Ler um catálogo local e testar a restauração de uma amostra em diretório isolado.",
+          "Testar o resultado com cinco exemplos representativos e documentar os erros.",
+          "Entregar um protótipo local com exportação e instruções de uso."
+        ],
+        "score_breakdown": {
+          "frequencia": {
+            "points": 5,
+            "max": 15,
+            "reason": "1 documento(s) deduplicado(s)"
+          },
+          "intensidade": {
+            "points": 5,
+            "max": 15,
+            "reason": "Marcadores textuais de impacto e recorrência"
+          },
+          "pagamento": {
+            "points": 15,
+            "max": 15,
+            "reason": "1 sinal(is) explícito(s); receita desconhecida"
+          },
+          "lacuna": {
+            "points": 12,
+            "max": 15,
+            "reason": "Sinais textuais; a existência de alternativas requer pesquisa"
+          },
+          "competicao": {
+            "points": 0,
+            "max": 10,
+            "reason": "Espaço competitivo incerto; 0 alternativa(s) registrada(s)"
+          },
+          "viabilidade": {
+            "points": 6,
+            "max": 10,
+            "reason": "Estimativa heurística de protótipo local"
+          },
+          "perfil": {
+            "points": 0,
+            "max": 10,
+            "reason": "Aderência ao perfil e tempo"
+          },
+          "crescimento": {
+            "points": 0,
+            "max": 5,
+            "reason": "Sem evidência de expansão ou tamanho de mercado"
+          },
+          "tendencia": {
+            "points": 0,
+            "max": 5,
+            "reason": "0 no período atual de 30 dias; 0 nos 30 dias anteriores"
+          }
+        }
+      },
+      "selected": 0,
+      "origin": "IMPORT",
+      "favorite": 0
+    },
+    {
+      "id": 1,
+      "title": "Ask HN · Digital Life Concierge",
+      "score": 43,
+      "confidence": 18,
+      "priority": "Investigar",
+      "frequency": 1,
+      "generated_at": "2026-12-08T22:59:53.373281+00:00",
+      "detail": {
+        "origin": "IMPORT",
+        "problem": "I'd pay for a \"Digital Life Concierge\" app.",
+        "category": "fluxo",
+        "audience": "Incerto; confirmar nos relatos e em entrevistas",
+        "solution": "Prototipar uma etapa do fluxo relatado",
+        "differentials": "Hipótese: fluxo local e auditável. Comparar com produtos existentes.",
+        "business_model": "Hipótese para teste: serviço de implantação ou licença. Preço e receita desconhecidos.",
+        "technologies": [
+          "Python",
+          "SQLite"
+        ],
+        "difficulty": "baixa",
+        "effort_hours": 16,
+        "fit": {
+          "interesse": false,
+          "executavel": false,
+          "competencias_em_comum": [],
+          "semanas_estimadas": 4,
+          "dificuldade": "baixa",
+          "orcamento_informado": 0,
+          "custo": "Protótipo local com software livre; custos de operação e pesquisa não estimados."
+        },
+        "risks": [
+          "O recorte pode reunir relatos com causas diferentes.",
+          "Viés de fonte e sinais de demanda insuficientes para estimar mercado."
+        ],
+        "validation": [
+          "Entrevistar três pessoas que executam esse fluxo.",
+          "Comparar alternativas e registrar fontes, preços públicos e lacunas.",
+          "Medir tempo ou retrabalho antes/depois; testar uma oferta piloto com adesão explícita."
+        ],
+        "mvp": [
+          "Mapear uma tarefa concreta e testar uma execução assistida com entrada reproduzível.",
+          "Testar o resultado com cinco exemplos representativos e documentar os erros.",
+          "Entregar um protótipo local com exportação e instruções de uso."
+        ],
+        "score_breakdown": {
+          "frequencia": {
+            "points": 5,
+            "max": 15,
+            "reason": "1 documento(s) deduplicado(s)"
+          },
+          "intensidade": {
+            "points": 5,
+            "max": 15,
+            "reason": "Marcadores textuais de impacto e recorrência"
+          },
+          "pagamento": {
+            "points": 15,
+            "max": 15,
+            "reason": "1 sinal(is) explícito(s); receita desconhecida"
+          },
+          "lacuna": {
+            "points": 12,
+            "max": 15,
+            "reason": "Sinais textuais; a existência de alternativas requer pesquisa"
+          },
+          "competicao": {
+            "points": 0,
+            "max": 10,
+            "reason": "Espaço competitivo incerto; 0 alternativa(s) registrada(s)"
+          },
+          "viabilidade": {
+            "points": 6,
+            "max": 10,
+            "reason": "Estimativa heurística de protótipo local"
+          },
+          "perfil": {
+            "points": 0,
+            "max": 10,
+            "reason": "Aderência ao perfil e tempo"
+          },
+          "crescimento": {
+            "points": 0,
+            "max": 5,
+            "reason": "Sem evidência de expansão ou tamanho de mercado"
+          },
+          "tendencia": {
+            "points": 0,
+            "max": 5,
+            "reason": "0 no período atual de 30 dias; 0 nos 30 dias anteriores"
+          }
+        }
+      },
+      "selected": 0,
+      "origin": "IMPORT",
+      "favorite": 0
+    }
+  ],
+  "total": 2,
+  "page": 1,
+  "size": 20
+}
