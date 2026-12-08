@@ -2,7 +2,7 @@ import fcntl
 import os
 import sqlite3
 import tempfile
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from .db import db_path
@@ -25,7 +25,7 @@ def lock(*, exclusive=False, tag="access"):
 
 def verify(path):
     uri = Path(path).resolve().as_uri() + "?mode=ro"
-    with sqlite3.connect(uri, uri=True) as db:
+    with closing(sqlite3.connect(uri, uri=True)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
         if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise ValueError("Falha na integridade SQLite.")
@@ -48,12 +48,13 @@ def copy_database(source, destination, *, overwrite=False):
     with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".wdte-", delete=False) as file:
         temporary = Path(file.name)
     try:
-        with sqlite3.connect(source.as_uri() + "?mode=ro", uri=True) as src, sqlite3.connect(temporary) as dst:
+        with (closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as src,
+              closing(sqlite3.connect(temporary)) as dst):
             src.backup(dst)
         verify(temporary)
         if overwrite:
             if destination.exists():
-                with sqlite3.connect(destination, isolation_level=None) as existing:
+                with closing(sqlite3.connect(destination, isolation_level=None)) as existing:
                     busy, *_ = existing.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
                     if busy:
                         raise ValueError("O destino apresenta conexões SQLite ativas.")

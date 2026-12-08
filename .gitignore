@@ -10,3 +10,5 @@ backups/
 *.sqlite*
 playwright-report/
 test-results/
+wdte/static/*
+!wdte/static/.gitkeep
