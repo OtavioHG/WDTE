@@ -75,14 +75,14 @@ def init():
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("BEGIN IMMEDIATE")
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version == 0:
-            migration = Path(__file__).with_name("001.sql").read_text()
+        if version > 2:
+            raise ValueError(f"Versão do banco incompatível: {version}")
+        for target in range(version + 1, 3):
+            migration = Path(__file__).with_name(f"{target:03}.sql").read_text()
             for statement in migration.split(";"):
                 if statement.strip():
                     db.execute(statement)
-            db.execute("PRAGMA user_version=1")
-        elif version != 1:
-            raise ValueError(f"Versão do banco incompatível: {version}")
+            db.execute(f"PRAGMA user_version={target}")
         db.executemany("INSERT OR IGNORE INTO sources(id,label,kind,status) VALUES(?,?,?,?)",
                        [(key, label, kind, "MOCK" if kind == "mock" else "NOT_CONFIGURED")
                         for key, (label, kind) in SOURCES.items()])
