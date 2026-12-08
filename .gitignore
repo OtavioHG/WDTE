@@ -1,0 +1,12 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+data/
+dist/
+*.egg-info/
+frontend/node_modules/
+backups/
+*.sqlite*
+playwright-report/
+test-results/
