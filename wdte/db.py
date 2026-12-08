@@ -43,7 +43,7 @@ def load_env():
         key, sep, value = line.strip().partition("=")
         if sep and key.isidentifier() and (key.startswith("WDTE_") or key in {
             "GITHUB_TOKEN", "REDDIT_ACCESS_TOKEN", "PRODUCT_HUNT_TOKEN", "STACKEXCHANGE_KEY",
-            "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"
+            "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "AI_API_KEY"
         }):
             os.environ.setdefault(key, value.strip().strip("\"'"))
 
@@ -75,9 +75,9 @@ def init():
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("BEGIN IMMEDIATE")
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version > 2:
+        if version > 3:
             raise ValueError(f"Versão do banco incompatível: {version}")
-        for target in range(version + 1, 3):
+        for target in range(version + 1, 4):
             migration = Path(__file__).with_name(f"{target:03}.sql").read_text()
             for statement in migration.split(";"):
                 if statement.strip():

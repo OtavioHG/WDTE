@@ -1,5 +1,7 @@
 """Bounded HTTPS transport. Custom feed requests use a validated, pinned peer."""
+import gzip
 import http.client
+import io
 import ipaddress
 import json
 import socket
@@ -22,7 +24,8 @@ class NetworkError(ValueError):
 
 def public_peer(host, port):
     addresses = [row[4][0] for row in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)]
-    if not addresses or any(not ipaddress.ip_address(ip).is_global for ip in addresses):
+    peers = [ipaddress.ip_address(ip) for ip in addresses]
+    if not peers or any(not ip.is_global or ip.is_multicast for ip in peers):
         raise NetworkError("Endereço de feed fora da internet pública.", "BLOCKED")
     return addresses[0]
 
@@ -51,8 +54,14 @@ def feed_url(url):
     return parsed
 
 
-def request(url, *, headers=None, payload=None, custom=False, retries=2, method=None):
-    parsed = feed_url(url)
+def request(url, *, headers=None, payload=None, custom=False, retries=2, method=None, local=False):
+    if local:
+        parsed = urlsplit(url)
+        if (parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or not parsed.port
+                or parsed.username is not None or parsed.fragment or parsed.query):
+            raise ValueError("O modelo HTTP local deve apontar para 127.0.0.1 e informar a porta.")
+    else:
+        parsed = feed_url(url)
     host = parsed.hostname
     for attempt in range(retries + 1):
         with _lock:
@@ -64,6 +73,7 @@ def request(url, *, headers=None, payload=None, custom=False, retries=2, method=
         delay = 0.5 * 2 ** attempt
         try:
             conn = (PinnedHTTPS(host, public_peer(host, 443)) if custom
+                    else http.client.HTTPConnection(host, parsed.port, timeout=8) if local
                     else http.client.HTTPSConnection(host, timeout=8, context=_CONTEXT))
             path = parsed.path or "/"
             if parsed.query:
@@ -76,7 +86,16 @@ def request(url, *, headers=None, payload=None, custom=False, retries=2, method=
                 body = response.read(MAX_RESPONSE + 1)
                 if len(body) > MAX_RESPONSE:
                     raise NetworkError("Resposta excede 2 MB.")
-                return response.status, dict((k.lower(), v) for k, v in response.getheaders()), body
+                response_headers = {k.lower(): v for k, v in response.getheaders()}
+                if body and (response_headers.get("content-encoding") == "gzip" or body.startswith(b"\x1f\x8b")):
+                    try:
+                        with gzip.GzipFile(fileobj=io.BytesIO(body)) as compressed:
+                            body = compressed.read(MAX_RESPONSE + 1)
+                    except (OSError, EOFError):
+                        raise NetworkError("Gzip de origem inválido.") from None
+                    if len(body) > MAX_RESPONSE:
+                        raise NetworkError("Resposta descompactada excede 2 MB.")
+                return response.status, response_headers, body
             if response.status in {401, 403, 451} or 300 <= response.status < 400:
                 raise NetworkError(f"Acesso indisponível ({response.status}).", "BLOCKED")
             if response.status != 429 and response.status < 500:
@@ -106,10 +125,10 @@ def request(url, *, headers=None, payload=None, custom=False, retries=2, method=
     raise AssertionError("tentativas inválidas")
 
 
-def get_json(url, *, payload=None, headers=None, retries=2):
+def get_json(url, *, payload=None, headers=None, retries=2, local=False):
     _, _, body = request(url, payload=None if payload is None else json.dumps(payload).encode(),
                          headers={"Accept": "application/json", "Content-Type": "application/json",
-                                  **(headers or {})}, retries=retries)
+                                  **(headers or {})}, retries=retries, local=local)
     try:
         return json.loads(body)
     except (ValueError, RecursionError):

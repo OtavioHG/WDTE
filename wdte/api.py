@@ -98,12 +98,14 @@ def dispatch(method, url, body=b""):
             return analyze()
         if path == "/api/reports" and method == "POST":
             return service.report(data.get("period", "weekly"))
-        match = re.fullmatch(r"/api/opportunities/(\d+)/(favorite|selected|competitors)", path)
+        match = re.fullmatch(r"/api/opportunities/(\d+)/(favorite|selected|competitors|assessments)", path)
         if match:
             key, field = int(match[1]), match[2]
             if field == "competitors" and method == "POST":
                 return service.competitor(key, data)
-            if field != "competitors" and method == "PUT":
+            if field == "assessments" and method == "POST":
+                return service.assess(key, data)
+            if field in {"favorite", "selected"} and method == "PUT":
                 return service.set_flag(key, field, data.get("value"))
     raise HTTPError(404, "Rota desconhecida.")
 

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from .collect import clean, evidence_url
 from .db import SETTINGS, audit, connection, dump, now
-from .intelligence import get_profile, rebuild
+from .intelligence import WEIGHTS, get_profile, rebuild
 from .network import feed_url
 
 ORIGINS = {"LIVE", "IMPORT", "MOCK"}
@@ -128,6 +128,25 @@ def competitor(key, data):
     return opportunity(key)
 
 
+def assess(key, data):
+    criterion = data.get("criterion")
+    if criterion not in ("lacuna", "competicao", "viabilidade", "crescimento", "tendencia"):
+        raise ValueError("Critério de revisão inválido.")
+    points = bounded_int(data.get("points"), 0, WEIGHTS[criterion], "points")
+    reason = text_value(data, "reason", 500, True)
+    url = evidence_url(data.get("url"))
+    with connection(write=True) as db:
+        if not db.execute("SELECT 1 FROM opportunities WHERE id=?", (key,)).fetchone():
+            raise LookupError("Oportunidade inexistente.")
+        db.execute("""INSERT INTO assessments VALUES(?,?,?,?,?,?) ON CONFLICT(opportunity_id,criterion)
+                      DO UPDATE SET points=excluded.points,reason=excluded.reason,
+                      url=excluded.url,reviewed_at=excluded.reviewed_at""",
+                   (key, criterion, points, reason, url, now()))
+        rebuild(db, key, get_profile(db))
+        audit(db, "info", "assessment_saved", opportunity=key, criterion=criterion, points=points)
+    return opportunity(key)
+
+
 def string_list(data, field):
     values = data.get(field, [])
     if not isinstance(values, list) or len(values) > 50:
@@ -201,9 +220,7 @@ def configure_source(key, data):
             if not isinstance(url, str):
                 raise ValueError("URL deve ser texto.")
             if url:
-                parsed = feed_url(url)
-                if parsed.query:
-                    raise ValueError("URLs de feed configuráveis não aceitam query strings; use um feed público.")
+                feed_url(url)
             config = {"url": url} if url else {}
             kind = "feed" if url or key in {"rss", "custom", "forums"} else "manual"
         elif row["kind"] == "stackoverflow":
@@ -233,7 +250,7 @@ def overview():
 
 
 def report(period="weekly"):
-    if period not in {"daily", "weekly"}:
+    if period not in ("daily", "weekly"):
         raise ValueError("Use daily ou weekly.")
     rows = query_page("opportunities", size=20, days=1 if period == "daily" else 7)["items"]
     body = [f"# WDTE — Relatório {'diário' if period == 'daily' else 'semanal'}", f"Gerado em UTC: {now()}",
@@ -273,4 +290,9 @@ def export_plan(key):
                          ("Alternativas registradas", [f"{e['name']} · {e['url']}" for e in row["competitors"]]),
                          ("Evidências (até 50)", [f"{e['title']} · {e['url']}" for e in row["evidence"]])):
         lines.extend([f"## {title}", *[f"- {line}" for line in items], ""])
+    lines.extend(["## Composição do score", *[
+        f"- {criterion}: {value['points']}/{value['max']} · {value['reason']}"
+        + (f" · {value['url']}" if value.get("url") else "")
+        for criterion, value in d["score_breakdown"].items()
+    ], ""])
     return "\n".join(lines)

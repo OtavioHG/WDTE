@@ -1,6 +1,6 @@
 import os
 import re
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from . import service

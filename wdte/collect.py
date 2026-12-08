@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
-from urllib.parse import quote, urlencode, urljoin, urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit
 from xml.etree import ElementTree as ET
 
 from .db import audit, connection, dump, now
@@ -292,7 +292,7 @@ def ready(kind, config):
     if kind == "reddit":
         return bool(split_env("WDTE_REDDIT_SUBREDDITS") and os.getenv("REDDIT_ACCESS_TOKEN"))
     if kind == "producthunt":
-        return bool(os.getenv("PRODUCT_HUNT_TOKEN"))
+        return bool(os.getenv("PRODUCT_HUNT_TOKEN") and os.getenv("WDTE_PRODUCT_HUNT_AUTHORIZED") == "1")
     if kind == "feed":
         return bool(config.get("url"))
     if kind == "stackoverflow":
