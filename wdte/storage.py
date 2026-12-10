@@ -32,7 +32,7 @@ def verify(path):
         if db.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("Back-up contém referências inválidas.")
         names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if db.execute("PRAGMA user_version").fetchone()[0] not in (1, 2, 3) or not REQUIRED <= names:
+        if db.execute("PRAGMA user_version").fetchone()[0] not in (1, 2, 3, 4, 5) or not REQUIRED <= names:
             raise ValueError("Banco WDTE incompatível.")
 
 

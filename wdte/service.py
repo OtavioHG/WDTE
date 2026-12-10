@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from .collect import clean, evidence_url
 from .db import SETTINGS, audit, connection, dump, now
 from .intelligence import WEIGHTS, get_profile, rebuild
+from .scoring import REVIEWABLE
 from .network import feed_url
 
 ORIGINS = {"LIVE", "IMPORT", "MOCK"}
@@ -30,7 +31,7 @@ def serial(row):
 
 
 def query_page(kind, *, q="", page=1, size=20, origin="", minimum=0, favorite=False, selected=False,
-               days=None):
+               days=None, provisional=None):
     if origin and origin not in ORIGINS:
         raise ValueError("Origem inválida.")
     if not 1 <= page <= 100000 or not 1 <= size <= 100 or not 0 <= minimum <= 100 or len(q) > 180:
@@ -55,6 +56,10 @@ def query_page(kind, *, q="", page=1, size=20, origin="", minimum=0, favorite=Fa
             where.append("f.opportunity_id IS NOT NULL")
         if selected:
             where.append("o.selected=1")
+        if provisional is True:
+            where.append("o.provisional=1")
+        elif provisional is False:
+            where.append("o.provisional=0")
         if days:
             where.append("""EXISTS(SELECT 1 FROM evidence e JOIN raw_documents d ON d.id=e.document_id
                          WHERE e.opportunity_id=o.id AND d.collected_at>=?)""")
@@ -113,16 +118,23 @@ def text_value(data, key, maximum, required=False):
 
 
 def competitor(key, data):
+    """Register a competitor. Price and features are only ever what the operator
+    observed at `url`; nothing is inferred or estimated."""
     name = text_value(data, "name", 120, True)
     url = evidence_url(data.get("url"))
     price = text_value(data, "price", 180)
     notes = text_value(data, "notes", 2000, True)
+    features = text_value(data, "features", 1200)
+    observed = text_value(data, "observed_at", 40) or now()
     with connection(write=True) as db:
         if not db.execute("SELECT 1 FROM opportunities WHERE id=?", (key,)).fetchone():
             raise LookupError("Oportunidade inexistente.")
-        db.execute("""INSERT INTO competitors(opportunity_id,name,url,price,notes,created_at) VALUES(?,?,?,?,?,?)
-                      ON CONFLICT(opportunity_id,name,url) DO UPDATE SET price=excluded.price,notes=excluded.notes,
-                      created_at=excluded.created_at""", (key, name, url, price, notes, now()))
+        db.execute("""INSERT INTO competitors(opportunity_id,name,url,price,notes,created_at,
+                      features,observed_at,source) VALUES(?,?,?,?,?,?,?,?,'manual')
+                      ON CONFLICT(opportunity_id,name,url) DO UPDATE SET price=excluded.price,
+                      notes=excluded.notes,features=excluded.features,
+                      observed_at=excluded.observed_at,created_at=excluded.created_at""",
+                   (key, name, url, price, notes, now(), features, observed))
         rebuild(db, key, get_profile(db))
         audit(db, "info", "competitor_saved", opportunity=key)
     return opportunity(key)
@@ -130,8 +142,8 @@ def competitor(key, data):
 
 def assess(key, data):
     criterion = data.get("criterion")
-    if criterion not in ("lacuna", "competicao", "viabilidade", "crescimento", "tendencia"):
-        raise ValueError("Critério de revisão inválido.")
+    if criterion not in REVIEWABLE:
+        raise ValueError("Critério de revisão inválido. Use: " + ", ".join(REVIEWABLE))
     points = bounded_int(data.get("points"), 0, WEIGHTS[criterion], "points")
     reason = text_value(data, "reason", 500, True)
     url = evidence_url(data.get("url"))
@@ -226,6 +238,26 @@ def configure_source(key, data):
         elif row["kind"] == "stackoverflow":
             query = text_value(data, "query", 160)
             config = {"query": query} if query else {}
+            kind = row["kind"]
+        elif row["kind"] == "trustpilot":
+            unit = text_value(data, "business_unit_id", 40)
+            config = {"business_unit_id": unit} if unit else {}
+            kind = row["kind"]
+        elif row["kind"] == "github":
+            query = text_value(data, "query", 200)
+            labels = [l for l in string_list(data, "labels") if len(l) <= 50][:6]
+            raw_reactions = data.get("min_reactions", 0) or 0
+            reactions = bounded_int(int(raw_reactions), 0, 10000, "min_reactions")
+            repos = [r for r in string_list(data, "repos") if "/" in r][:8]
+            config = {}
+            if query:
+                config["query"] = query
+            if labels:
+                config["labels"] = labels
+            if reactions:
+                config["min_reactions"] = reactions
+            if repos:
+                config["repos"] = repos
             kind = row["kind"]
         else:
             raise ValueError("Configure este conector pelas variáveis do ambiente.")

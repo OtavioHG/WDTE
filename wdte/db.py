@@ -15,11 +15,12 @@ SOURCES = {
     "indiehackers": ("Indie Hackers", "manual"), "reclameaqui": ("Reclame Aqui", "manual"),
     "g2": ("G2", "manual"), "capterra": ("Capterra", "manual"), "trustpilot": ("Trustpilot", "manual"),
     "voicepit": ("Voicepit", "manual"), "problemo": ("Problemo", "manual"),
+    "trustpilot": ("Trustpilot", "trustpilot"),
     "import": ("Importação CSV / JSON", "manual"), "demo": ("Demonstração", "mock"),
 }
 PROFILE = {"interests": [], "budget": 0, "hours": 5, "experience": "iniciante",
            "difficulty": "baixa", "technologies": []}
-SETTINGS = {"interval_minutes": 60, "min_score": 75, "daily_hour": 8, "weekly_day": 0,
+SETTINGS = {"interval_minutes": 60, "min_score": 45, "daily_hour": 8, "weekly_day": 0,
             "telegram_enabled": False}
 
 
@@ -75,11 +76,14 @@ def init():
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("BEGIN IMMEDIATE")
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version > 3:
+        if version > 5:
             raise ValueError(f"Versão do banco incompatível: {version}")
-        for target in range(version + 1, 4):
+        for target in range(version + 1, 6):
             migration = Path(__file__).with_name(f"{target:03}.sql").read_text()
-            for statement in migration.split(";"):
+            # Strip line comments before splitting: a semicolon inside a comment
+            # used to truncate the statement mid-sentence (migration 004).
+            code = "\n".join(line.split("--", 1)[0] for line in migration.splitlines())
+            for statement in code.split(";"):
                 if statement.strip():
                     db.execute(statement)
             db.execute(f"PRAGMA user_version={target}")
