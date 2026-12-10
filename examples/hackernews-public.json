@@ -12,5 +12,26 @@
     "title": "Ask HN · Backup e restauração granular no Linux",
     "body": "I can't find such tool for the love of me.\nI'm ok to pay for it",
     "published_at": "2021-10-05"
+  },
+  {
+    "id": "50826155",
+    "url": "https://news.ycombinator.com/item?id=50826155",
+    "title": "Ask HN: Is there is any open source Hacker News alternative?",
+    "body": "I like Hacker News, but I hate the fact that it's not opensource and I started hating using any single propriety service. Is there is any opensource alternative? Bonus points if it has native Android client.",
+    "published_at": "2026-12-09"
+  },
+  {
+    "id": "50805391",
+    "url": "https://news.ycombinator.com/item?id=50805391",
+    "title": "Ask HN: How to deal with AIs that pretend to be humans?",
+    "body": "As a maintainer of a somewhat popular software product, I've started seeing an odd new thing: We occasionally get Github issues that seem to be AI generated. They are asking for help with some task that they apparently can't figure out on their own. It's really odd, and a bit annoying. Especially since they keep reposting the same question over and over again, reworded a bit, from different Github users.",
+    "published_at": "2026-12-08"
+  },
+  {
+    "id": "50799475",
+    "url": "https://news.ycombinator.com/item?id=50799475",
+    "title": "Tell HN: Mux is now unsuitable for most video, no AI training opt-out",
+    "body": "As of November 30, Mux now offers no opt-out for AI training on their video. They will let you opt out of \"generative\" training, but you are required to allow other types of AI training on your data, such as extracting information from the video. There's no way to really anonymize video in such a way this wouldn't be a problem for most use cases.",
+    "published_at": "2026-12-07"
   }
 ]
