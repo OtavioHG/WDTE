@@ -259,5 +259,5 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(port):
     with Server(("127.0.0.1", port), Handler) as server:
-        print(f"WDTE 2.0 • http://127.0.0.1:{server.server_address[1]}", flush=True)
+        print(f"WDTE 3.0 • http://127.0.0.1:{server.server_address[1]}", flush=True)
         server.serve_forever()

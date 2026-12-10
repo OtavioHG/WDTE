@@ -198,20 +198,23 @@ Duas correções:
 
 ### 6.2 O que o benchmark revelou (limitação real do agrupador)
 
-Amostrando 3.000 pares dentro do corpus sintético de 1.000 documentos:
+Amostra de 400 documentos por escala, com IDF ajustado como em produção
+(`scripts/benchmark.py`):
 
-| Par | p05 | mediana | p95 | máx |
-|---|---:|---:|---:|---:|
-| mesma família | 0,089 | 0,220 | 1,000 | 1,000 |
-| famílias distintas | 0,032 | 0,111 | 0,240 | 0,552 |
+| Escala | mesma família p05 / mediana / p95 | famílias distintas p05 / mediana / p95 |
+|---|---|---|
+| 1.000 | 0,088 / 0,402 / 0,786 | 0,030 / 0,119 / 0,248 |
+| 50.000 | 0,081 / 0,402 / 0,786 | 0,030 / 0,115 / 0,243 |
 
-As distribuições **se sobrepõem**: não existe limiar que separe paráfrases de
-problemas distintos com representação bag-of-words. Na prática, com limiar 0,42 o
-agrupador tem **alta pureza e baixa cobertura** — paráfrases do mesmo problema caem
-em clusters diferentes e a frequência observada fica subestimada.
+As medianas estão bem ordenadas (0,40 contra 0,12), mas **as distribuições se
+sobrepõem**: o p05 da mesma família (0,08) fica abaixo do p95 de famílias distintas
+(0,24). Não existe limiar, com representação bag-of-words, que separe paráfrases de
+problemas distintos.
 
-No benchmark de 1.000 documentos sintéticos: 56 clusters para 12 famílias, pureza
-0,934, 12/12 famílias recuperadas, maior cluster com 19 documentos.
+Na prática, com limiar 0,42 o agrupador tem **alta pureza e baixa cobertura** —
+paráfrases do mesmo problema caem em clusters diferentes e a frequência observada
+fica subestimada. Medido: 50 clusters (1k) a 108 clusters (50k) para 12 famílias,
+pureza 0,91–0,94, 12/12 famílias recuperadas em todas as escalas.
 
 Correção definitiva: embeddings (`/v1/embeddings` do NEXUS). Está no roadmap.
 

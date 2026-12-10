@@ -99,14 +99,28 @@ DEMAND = [
     "Gostaria de saber se alguém já resolveu isso de outro jeito.",
 ]
 
-NOISE = [
-    "Python 3.15.1 is out. Three certified security releases are available for download.",
-    "The conference registration is now open and the schedule has been published.",
-    "We are happy to announce that the project has reached one thousand stars.",
-    "Notas da reunião de quinta: revisamos o orçamento e combinamos o próximo passo.",
-    "Documentation is now available in German, Persian and Russian.",
-    "Anúncio: o time de plataforma mudou o horário da daily para as dez horas.",
+# Noise must be as varied as the families, otherwise exact-duplicate removal at
+# ingest collapses 9.000 "release notes" into a handful of rows and the measured
+# precision becomes an artifact of deduplication instead of detection quality.
+NOISE_TEMPLATES = [
+    "{project} {version} is out with {changes} changes and {fixes} bug fixes.",
+    "{project} {version} release notes: {changes} improvements, {fixes} fixes, one breaking change.",
+    "Registro de reunião do time {team}: revisamos {changes} itens e combinamos {fixes} ações.",
+    "{project} alcançou {stars} estrelas no repositório e {changes} contribuidores.",
+    "A documentação do {project} agora está disponível em {language}.",
+    "Inscrições abertas para {event}: {changes} palestras e {fixes} workshops.",
+    "{company} anuncia a contratação de {changes} pessoas para o time de {team}.",
+    "Anúncio: o time {team} mudou o horário da reunião semanal para as {hour} horas.",
+    "{project} migrou para a versão {version} do {language} e removeu {fixes} APIs antigas.",
+    "Relatório mensal do {project}: {changes} commits, {fixes} issues fechadas.",
 ]
+PROJECTS = ["Argos", "Boreal", "Cobalt", "Duna", "Epsilon", "Falco", "Gizmo", "Helix", "Iris",
+            "Juno", "Kappa", "Lumen", "Mimir", "Nimbus", "Orion", "Pulsar", "Quasar", "Rho",
+            "Sirius", "Tethys", "Umbra", "Vega", "Wren", "Xenon", "Yggdra", "Zephyr"]
+TEAMS = ["plataforma", "infraestrutura", "dados", "produto", "suporte", "mobile", "segurança"]
+LANGUAGES = ["alemão", "persa", "russo", "japonês", "coreano", "italiano", "polonês", "turco"]
+EVENTS = ["a conferência de sistemas", "o encontro de dados", "o summit de infraestrutura",
+          "a semana de engenharia", "o workshop de observabilidade"]
 
 
 def _family_doc(family, variant, rng):
@@ -125,24 +139,38 @@ def _family_doc(family, variant, rng):
             f"{clauses[0]}. {clauses[1]}. {DEMAND[(variant + len(name)) % len(DEMAND)]}")
 
 
-def similarity_window():
-    """Max cosine across families vs min cosine inside a family.
+def similarity_window(records, truth, sample=400, seed=11):
+    """Same-family vs different-family cosine on the corpus actually generated.
 
-    If `separated` is false the fixture is invalid: no threshold could tell the
-    families apart, and any clustering result would be meaningless.
+    Measuring the 48 fixture templates tells nothing about the run. This samples
+    real generated documents, fits IDF exactly like runtime, and returns the two
+    distributions so the overlap is visible instead of a bare boolean.
     """
-    documents = [(family, *_family_doc(family, variant, random.Random(variant)))
-                 for family in FAMILIES for variant in range(4)]
-    VECTOR.fit([f"{title} {body}" for _, title, body in documents])
-    sample = [(name, _vector(f"{title} {body}")) for name, title, body in documents]
-    cross, within = [], []
-    for index, (left_name, left) in enumerate(sample):
-        for right_name, right in sample[index + 1:]:
-            (within if left_name == right_name else cross).append(cosine(left, right))
-    return {"max_cross_family": round(max(cross), 3),
-            "min_within_family": round(min(within), 3),
-            "median_cross": round(statistics.median(cross), 3),
-            "separated": max(cross) < min(within)}
+    import random as _random
+    rng = _random.Random(seed)
+    VECTOR.fit([f"{r['title']} {r['body']}" for r in records[:3000]])
+    pool = rng.sample(records, min(sample, len(records)))
+    vectors = [(truth[r["id"]], _vector(f"{r['title']} {r['body']}")) for r in pool]
+    same, different = [], []
+    for index, (left_family, left) in enumerate(vectors):
+        for right_family, right in vectors[index + 1:]:
+            if left_family is None or right_family is None:
+                continue
+            score = cosine(left, right)
+            (same if left_family == right_family else different).append(score)
+    if not same or not different:
+        return {}
+    same.sort()
+    different.sort()
+
+    def q(values, fraction):
+        return round(values[min(len(values) - 1, int(len(values) * fraction))], 3)
+
+    return {"same_family": {"p05": q(same, .05), "median": q(same, .5), "p95": q(same, .95)},
+            "different_family": {"p05": q(different, .05), "median": q(different, .5),
+                                 "p95": q(different, .95)},
+            "medians_ordered": q(same, .5) > q(different, .5),
+            "overlap": q(same, .05) < q(different, .95)}
 
 
 def build(count, seed=20261210):
@@ -152,7 +180,13 @@ def build(count, seed=20261210):
     while len(records) < count:
         bucket = rng.random()
         if bucket < 0.18:  # noise: must never become an opportunity
-            title, body, family = "Atualização do projeto", rng.choice(NOISE), None
+            template = rng.choice(NOISE_TEMPLATES)
+            body = template.format(project=rng.choice(PROJECTS), version=f"{rng.randrange(1, 9)}.{rng.randrange(0, 20)}",
+                                   changes=rng.randrange(1, 400), fixes=rng.randrange(0, 90),
+                                   team=rng.choice(TEAMS), stars=rng.randrange(100, 90000),
+                                   language=rng.choice(LANGUAGES), event=rng.choice(EVENTS),
+                                   company=rng.choice(PROJECTS), hour=rng.randrange(7, 18))
+            title, family = f"Nota de {rng.choice(PROJECTS)}", None
         elif bucket < 0.30 and records:  # exact duplicate of an earlier document
             source = rng.choice(records)
             title, body, family = source["title"], source["body"], truth[source["id"]]
@@ -250,11 +284,17 @@ def run(count):
     single_family = sum(1 for v in grouped.values() if len({f for f in v if f}) == 1)
     recovered = len({f for v in grouped.values() for f in v if f})
 
+    # Recall must be measured against documents that actually entered the store.
+    # Injected exact duplicates are removed at ingest by design, so counting them
+    # as missed positives would understate recall arbitrarily as N grows.
+    with connection() as db:
+        present = {row[0] for row in db.execute("SELECT external_id FROM raw_documents")}
     detected = {external_id for _, external_id in assignments}
-    tp = sum(1 for i, f in truth.items() if f and i in detected)
-    fn = sum(1 for i, f in truth.items() if f and i not in detected)
-    fp = sum(1 for i, f in truth.items() if not f and i in detected)
-    tn = sum(1 for i, f in truth.items() if not f and i not in detected)
+    universe = present
+    tp = sum(1 for i in universe if truth.get(i) and i in detected)
+    fn = sum(1 for i in universe if truth.get(i) and i not in detected)
+    fp = sum(1 for i in universe if not truth.get(i) and i in detected)
+    tn = sum(1 for i in universe if not truth.get(i) and i not in detected)
     precision = tp / (tp + fp) if tp + fp else 0.0
     recall = tp / (tp + fn) if tp + fn else 0.0
 
@@ -265,7 +305,7 @@ def run(count):
     result = {
         "documents": count,
         "families_defined": len(FAMILIES),
-        "similarity_window": similarity_window(),
+        "similarity_window": similarity_window(records, truth),
         "throughput": {
             "initialization_ms": round(initialization_ms, 1),
             "ingestion_ms": round(ingestion_ms, 1),
@@ -277,13 +317,16 @@ def run(count):
             "peak_rss_mib": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1),
             "database_mib": round(path.stat().st_size / 1024 / 1024, 2),
         },
-        "ingest": {"documents": documents, "inserted_per_source": per_source},
+        "ingest": {"generated": count, "documents": documents,
+                   "rejected_at_ingest": count - documents,
+                   "inserted_per_source": per_source},
         "detection": {"precision": round(precision, 3), "recall": round(recall, 3),
                       "f1": round(2 * precision * recall / (precision + recall), 3)
                       if precision + recall else 0.0,
                       "tp": tp, "fp": fp, "fn": fn, "tn": tn},
         "dedup": {"documents": documents, "scanned": scanned, "problems": problems,
-                  "suppressed_as_duplicate": documents - scanned},
+                  "near_duplicate_suppressed_in_analysis": documents - scanned,
+                  "rejected_at_ingest": count - documents},
         "clustering": {"clusters": clusters, "problems_clustered": clustered,
                        "purity": round(pure / clustered, 3) if clustered else None,
                        "single_family_clusters": single_family,

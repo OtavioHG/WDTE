@@ -18,7 +18,7 @@ from .storage import copy_database, lock, verify
 
 
 def parser():
-    cli = argparse.ArgumentParser(prog="wdte", description="WDTE 2.0 · Inteligência de oportunidades")
+    cli = argparse.ArgumentParser(prog="wdte", description="WDTE 3.0 · Inteligência de oportunidades")
     sub = cli.add_subparsers(dest="command", required=True)
     sub.add_parser("init", help="cria e migra o banco")
     sub.add_parser("doctor", help="verifica banco, dashboard e configuração")

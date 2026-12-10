@@ -1,0 +1,350 @@
+[
+  {
+    "documents": 1000,
+    "families_defined": 12,
+    "similarity_window": {
+      "same_family": {
+        "p05": 0.088,
+        "median": 0.402,
+        "p95": 0.786
+      },
+      "different_family": {
+        "p05": 0.03,
+        "median": 0.119,
+        "p95": 0.248
+      },
+      "medians_ordered": true,
+      "overlap": true
+    },
+    "throughput": {
+      "initialization_ms": 21.9,
+      "ingestion_ms": 133.8,
+      "analysis_ms": 3413.6,
+      "analysis_batches": 9,
+      "documents_per_second": 292.9,
+      "ranking_p50_ms": 1.625,
+      "ranking_p95_ms": 1.838,
+      "peak_rss_mib": 44.7,
+      "database_mib": 1.0
+    },
+    "ingest": {
+      "generated": 1000,
+      "documents": 863,
+      "rejected_at_ingest": 137,
+      "inserted_per_source": {
+        "hackernews": [
+          231,
+          0
+        ],
+        "github": [
+          224,
+          0
+        ],
+        "stackoverflow": [
+          211,
+          0
+        ],
+        "rss": [
+          197,
+          0
+        ]
+      }
+    },
+    "detection": {
+      "precision": 1.0,
+      "recall": 0.39,
+      "f1": 0.561,
+      "tp": 263,
+      "fp": 0,
+      "fn": 412,
+      "tn": 188
+    },
+    "dedup": {
+      "documents": 863,
+      "scanned": 863,
+      "problems": 263,
+      "near_duplicate_suppressed_in_analysis": 0,
+      "rejected_at_ingest": 137
+    },
+    "clustering": {
+      "clusters": 50,
+      "problems_clustered": 263,
+      "purity": 0.939,
+      "single_family_clusters": 42,
+      "families_recovered": 12,
+      "largest_cluster": 20
+    },
+    "ranking": {
+      "opportunities": 50,
+      "spearman_size_vs_score": 0.449,
+      "max_score": 60,
+      "median_score": 49.0
+    },
+    "environment": {
+      "python": "3.14.10",
+      "logical_cpu": 4
+    },
+    "wall_seconds": 5.7
+  },
+  {
+    "documents": 5000,
+    "families_defined": 12,
+    "similarity_window": {
+      "same_family": {
+        "p05": 0.086,
+        "median": 0.4,
+        "p95": 0.776
+      },
+      "different_family": {
+        "p05": 0.028,
+        "median": 0.116,
+        "p95": 0.238
+      },
+      "medians_ordered": true,
+      "overlap": true
+    },
+    "throughput": {
+      "initialization_ms": 20.6,
+      "ingestion_ms": 617.9,
+      "analysis_ms": 23169.2,
+      "analysis_batches": 42,
+      "documents_per_second": 215.8,
+      "ranking_p50_ms": 1.532,
+      "ranking_p95_ms": 1.901,
+      "peak_rss_mib": 47.7,
+      "database_mib": 3.32
+    },
+    "ingest": {
+      "generated": 5000,
+      "documents": 4178,
+      "rejected_at_ingest": 822,
+      "inserted_per_source": {
+        "hackernews": [
+          1175,
+          0
+        ],
+        "github": [
+          1090,
+          0
+        ],
+        "stackoverflow": [
+          1001,
+          0
+        ],
+        "rss": [
+          912,
+          0
+        ]
+      }
+    },
+    "detection": {
+      "precision": 1.0,
+      "recall": 0.323,
+      "f1": 0.488,
+      "tp": 1071,
+      "fp": 0,
+      "fn": 2249,
+      "tn": 858
+    },
+    "dedup": {
+      "documents": 4178,
+      "scanned": 4178,
+      "problems": 1071,
+      "near_duplicate_suppressed_in_analysis": 0,
+      "rejected_at_ingest": 822
+    },
+    "clustering": {
+      "clusters": 74,
+      "problems_clustered": 1071,
+      "purity": 0.928,
+      "single_family_clusters": 58,
+      "families_recovered": 12,
+      "largest_cluster": 55
+    },
+    "ranking": {
+      "opportunities": 74,
+      "spearman_size_vs_score": 0.591,
+      "max_score": 63,
+      "median_score": 54.0
+    },
+    "environment": {
+      "python": "3.14.10",
+      "logical_cpu": 4
+    },
+    "wall_seconds": 26.0
+  },
+  {
+    "documents": 10000,
+    "families_defined": 12,
+    "similarity_window": {
+      "same_family": {
+        "p05": 0.09,
+        "median": 0.411,
+        "p95": 0.789
+      },
+      "different_family": {
+        "p05": 0.03,
+        "median": 0.111,
+        "p95": 0.241
+      },
+      "medians_ordered": true,
+      "overlap": true
+    },
+    "throughput": {
+      "initialization_ms": 23.1,
+      "ingestion_ms": 1016.3,
+      "analysis_ms": 46809.1,
+      "analysis_batches": 80,
+      "documents_per_second": 213.6,
+      "ranking_p50_ms": 1.77,
+      "ranking_p95_ms": 1.961,
+      "peak_rss_mib": 52.0,
+      "database_mib": 5.75
+    },
+    "ingest": {
+      "generated": 10000,
+      "documents": 7985,
+      "rejected_at_ingest": 2015,
+      "inserted_per_source": {
+        "hackernews": [
+          2329,
+          0
+        ],
+        "github": [
+          2091,
+          0
+        ],
+        "stackoverflow": [
+          1871,
+          0
+        ],
+        "rss": [
+          1694,
+          0
+        ]
+      }
+    },
+    "detection": {
+      "precision": 1.0,
+      "recall": 0.272,
+      "f1": 0.428,
+      "tp": 1694,
+      "fp": 0,
+      "fn": 4532,
+      "tn": 1759
+    },
+    "dedup": {
+      "documents": 7985,
+      "scanned": 7985,
+      "problems": 1694,
+      "near_duplicate_suppressed_in_analysis": 0,
+      "rejected_at_ingest": 2015
+    },
+    "clustering": {
+      "clusters": 83,
+      "problems_clustered": 1694,
+      "purity": 0.913,
+      "single_family_clusters": 58,
+      "families_recovered": 12,
+      "largest_cluster": 73
+    },
+    "ranking": {
+      "opportunities": 83,
+      "spearman_size_vs_score": 0.6,
+      "max_score": 63,
+      "median_score": 55
+    },
+    "environment": {
+      "python": "3.14.10",
+      "logical_cpu": 4
+    },
+    "wall_seconds": 50.0
+  },
+  {
+    "documents": 50000,
+    "families_defined": 12,
+    "similarity_window": {
+      "same_family": {
+        "p05": 0.081,
+        "median": 0.402,
+        "p95": 0.786
+      },
+      "different_family": {
+        "p05": 0.03,
+        "median": 0.115,
+        "p95": 0.243
+      },
+      "medians_ordered": true,
+      "overlap": true
+    },
+    "throughput": {
+      "initialization_ms": 21.7,
+      "ingestion_ms": 7119.4,
+      "analysis_ms": 178741.7,
+      "analysis_batches": 295,
+      "documents_per_second": 279.7,
+      "ranking_p50_ms": 1.567,
+      "ranking_p95_ms": 1.726,
+      "peak_rss_mib": 83.8,
+      "database_mib": 18.77
+    },
+    "ingest": {
+      "generated": 50000,
+      "documents": 29445,
+      "rejected_at_ingest": 20555,
+      "inserted_per_source": {
+        "hackernews": [
+          10564,
+          0
+        ],
+        "github": [
+          7884,
+          0
+        ],
+        "stackoverflow": [
+          6147,
+          0
+        ],
+        "rss": [
+          4850,
+          0
+        ]
+      }
+    },
+    "detection": {
+      "precision": 1.0,
+      "recall": 0.168,
+      "f1": 0.288,
+      "tp": 3474,
+      "fp": 0,
+      "fn": 17180,
+      "tn": 8791
+    },
+    "dedup": {
+      "documents": 29445,
+      "scanned": 29445,
+      "problems": 3474,
+      "near_duplicate_suppressed_in_analysis": 0,
+      "rejected_at_ingest": 20555
+    },
+    "clustering": {
+      "clusters": 108,
+      "problems_clustered": 3474,
+      "purity": 0.916,
+      "single_family_clusters": 75,
+      "families_recovered": 12,
+      "largest_cluster": 144
+    },
+    "ranking": {
+      "opportunities": 108,
+      "spearman_size_vs_score": 0.688,
+      "max_score": 64,
+      "median_score": 56.0
+    },
+    "environment": {
+      "python": "3.14.10",
+      "logical_cpu": 4
+    },
+    "wall_seconds": 188.6
+  }
+]
