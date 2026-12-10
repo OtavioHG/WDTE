@@ -4,14 +4,22 @@ export type Origin = 'LIVE' | 'IMPORT' | 'MOCK'
 export type Score = { points: number; max: number; reason: string; url?: string }
 export type Opportunity = {
   id: number; title: string; score: number; confidence: number; priority: string; frequency: number;
-  origin: Origin; favorite: number; selected: number; generated_at: string; detail: {
+  provisional: number; potential: number; origin: Origin; favorite: number; selected: number;
+  generated_at: string; detail: {
     problem: string; category: string; audience: string; solution: string; differentials: string;
     business_model: string; technologies: string[]; difficulty: string; effort_hours: number;
     risks: string[]; validation: string[]; mvp: string[]; score_breakdown: Record<string, Score>;
     fit: { interesse: boolean; executavel: boolean; competencias_em_comum: string[];
       semanas_estimadas: number | null; custo: string };
+    provisional?: boolean; potential?: number; competitors_known?: number;
   };
 }
+export type AiUsage = { calls: number; prompt_tokens: number; completion_tokens: number;
+  total_tokens: number; avg_latency_ms: number; cache_hits: number; window_days: number;
+  by_model: { model: string; calls: number; prompt: number; completion: number }[] }
+export type TaskItem = { id: number; kind: string; status: string; created_at: string;
+  attempts: number; error: string }
+export type QueueState = { pending: number; items: TaskItem[] }
 export type Evidence = { id: number; title: string; url: string; excerpt: string; origin: Origin;
   published_at: string | null; language: string; source_id: string }
 export type Competitor = { id: number; opportunity_id: number; name: string; url: string; price: string;

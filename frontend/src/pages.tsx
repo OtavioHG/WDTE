@@ -1,8 +1,8 @@
 import { Activity, ArrowDownToLine, ArrowRight, ChartNoAxesCombined, ChevronRight, CirclePlay,
   Download, ExternalLink, FileUp, Play, Radar, RefreshCw, SlidersHorizontal, Waypoints } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { api, mutate, useApi, type Competitor, type Opportunity, type Origin, type Overview,
-  type Page, type Problem, type Report, type Source } from './api'
+import { api, mutate, useApi, type AiUsage, type Competitor, type Opportunity, type Origin,
+  type Overview, type Page, type Problem, type QueueState, type Report, type Source } from './api'
 import { Badge, Metric, OpportunityTable, Pagination, Panel, State, Toolbar, localDate,
   priorities, scoreColor } from './components'
 
@@ -296,5 +296,60 @@ export function ReportsPage({ revision, refresh }: Common) {
     <Records<Report> revision={revision} refresh={refresh} endpoint="reports" headings={['Relatório', 'Período', 'Gerado em']}
       render={r => <tr key={r.id}><td className="primary-cell"><button className="title-link" disabled={busy} onClick={() => open(r.id)}>Relatório #{r.id}</button></td>
         <td>{r.period === 'weekly' ? 'Semanal' : 'Diário'}</td><td>{localDate(r.created_at)}</td></tr>}/>
+  </>
+}
+
+
+type AiHealth = { base?: string; model?: string; local?: boolean; authorized?: boolean;
+  reachable?: boolean; models?: string[]; model_available?: boolean; error?: string;
+  configured?: boolean; breaker_open?: boolean }
+
+export function IntelligencePage({ revision, refresh }: Common) {
+  const usage = useApi<AiUsage>('ai/usage?days=1', revision)
+  const health = useApi<AiHealth>('ai/health', revision)
+  const queue = useApi<QueueState>('jobs?limit=10', revision)
+  const [notice, setNotice] = useState('')
+  async function drain() {
+    try { await mutate('queue/drain', { limit: 4 }); setNotice('Fila processada.'); refresh() }
+    catch (error) { setNotice((error as Error).message) }
+  }
+  return <>
+    <div className="action-bar">
+      <button className="button primary" onClick={drain}><Play size={16}/> Processar fila</button>
+      <button className="button secondary" onClick={refresh}><RefreshCw size={15}/> Atualizar</button>
+    </div>
+    {notice && <div className="notice" role="status">{notice}</div>}
+    <div className="overview-grid">
+      <Panel title="Gateway de IA" subtitle="Endpoint compatível com OpenAI (NEXUS)">
+        <State {...health} onRetry={refresh}/>
+        {health.data && <div className="source-mini">
+          <div className="source-mini-row"><div><b>{health.data.reachable ? 'Acessível' : 'Indisponível'}</b>
+            <small>{health.data.base || 'Não configurado'}</small></div>
+            <Badge value={health.data.reachable ? 'OK' : 'DEGRADED'}/></div>
+          <div className="collector-meta">Modelo: {health.data.model || '—'}</div>
+          {health.data.model_available === false && <div className="notice error">O modelo configurado não consta em /v1/models.</div>}
+          {health.data.error && <div className="collector-meta">{health.data.error}</div>}
+          <div className="collector-meta">{health.data.breaker_open ? 'Circuit breaker aberto.' : 'Circuit breaker fechado.'}</div>
+        </div>}
+      </Panel>
+      <Panel title="Consumo de tokens" subtitle="Janela de 24 horas">
+        <State {...usage} onRetry={refresh}/>
+        {usage.data && <div className="metrics metrics-compact">
+          <Metric label="Chamadas" value={usage.data.calls} detail={`${usage.data.cache_hits} do cache`} kind="data"/>
+          <Metric label="Tokens" value={usage.data.total_tokens} detail={`${usage.data.prompt_tokens} entrada · ${usage.data.completion_tokens} saída`} kind="signal"/>
+          <Metric label="Latência média" value={Math.round(usage.data.avg_latency_ms)} detail="milissegundos" kind="source"/>
+        </div>}
+      </Panel>
+    </div>
+    <Panel title="Fila de tarefas" subtitle="Coleta e análise executam fora do ciclo HTTP">
+      <State {...queue} onRetry={refresh}/>
+      {!!queue.data?.items.length && <div className="table-scroll"><table>
+        <thead><tr><th>Tarefa</th><th>Tipo</th><th>Estado</th><th>Criada</th><th>Tentativas</th><th>Erro</th></tr></thead>
+        <tbody>{queue.data.items.map(t => <tr key={t.id}>
+          <td className="primary-cell">#{t.id}</td><td>{t.kind}</td><td><Badge value={t.status}/></td>
+          <td>{localDate(t.created_at)}</td><td>{t.attempts}</td><td>{t.error || '—'}</td>
+        </tr>)}</tbody></table></div>}
+      {queue.data && queue.data.items.length === 0 && <p>Nenhuma tarefa registrada.</p>}
+    </Panel>
   </>
 }

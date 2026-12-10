@@ -6,9 +6,11 @@ import { mutate, useApi, type Opportunity, type OpportunityDetail, type Page } f
 
 export const priorities = ['Excepcional', 'Alta prioridade', 'Promissora', 'Investigar', 'Baixa prioridade']
 export const scoreLabels: Record<string, string> = {
-  frequencia: 'Frequência', intensidade: 'Intensidade', pagamento: 'Disposição de pagar',
-  lacuna: 'Demanda não atendida', competicao: 'Espaço competitivo', viabilidade: 'Viabilidade técnica',
-  perfil: 'Aderência ao perfil', crescimento: 'Crescimento', tendencia: 'Tendência',
+  intensidade: 'Intensidade do problema', frequencia: 'Frequência da demanda',
+  pagamento: 'Disposição a pagar', competicao: 'Lacuna competitiva',
+  viabilidade: 'Viabilidade técnica', perfil: 'Compatibilidade com habilidades',
+  mercado: 'Potencial de mercado', evidencias: 'Qualidade das evidências',
+  recorrencia: 'Recorrência comercial',
 }
 const statusLabels: Record<string, string> = {
   LIVE: 'Ao vivo', IMPORT: 'Importado', MOCK: 'Simulado', DEGRADED: 'Degradado',
@@ -82,7 +84,9 @@ export function OpportunityTable({ rows, select }: { rows: Opportunity[]; select
     <tbody>{rows.map(row => <tr key={row.id}>
       <td className="primary-cell"><button className="title-link" onClick={() => select(row.id)}>{row.title}</button>
         <small>{row.priority} · {row.detail.category}</small></td>
-      <td><span className={'score ' + scoreColor(row.score)}>{row.score}</span></td>
+      <td><span className={'score ' + scoreColor(row.score)}>{row.score}</span>
+        {row.provisional ? <small className="prov" title="Faltam critérios revisados com fonte">prov · pot. {row.potential}</small>
+          : <small>validado</small>}</td>
       <td>{row.confidence}%</td><td>{row.frequency}</td><td><Badge value={row.origin} /></td>
       <td><button className="icon-button unobtrusive" aria-label={'Abrir ' + row.title} onClick={() => select(row.id)}><ArrowRight size={16} /></button></td>
     </tr>)}</tbody>
@@ -126,6 +130,11 @@ export function OpportunitySheet({ id, close, update }: { id: number; close: () 
       {o && detail && <>
         <div className="sheet-meta"><Badge value={o.origin}/><span className={scoreColor(o.score)}>{o.score}/100 · {o.priority}</span>
           <span>{o.confidence}% confiança</span><span>{o.frequency} relato(s)</span></div>
+        <div className={'score-state ' + (o.provisional ? 'is-provisional' : 'is-validated')}>
+          {o.provisional
+            ? <>Score provisório. Potencial de {o.potential}/100 se a lacuna competitiva e o mercado forem comprovados com fonte.</>
+            : <>Score validado com evidências revisadas.</>}
+        </div>
         <div className="sheet-actions">
           <button className="button secondary" disabled={busy} onClick={() => action('favorite', { value: !o.favorite }, 'PUT')}>
             <Bookmark size={15} />{o.favorite ? 'Remover dos favoritos' : 'Favoritar'}
@@ -143,7 +152,7 @@ export function OpportunitySheet({ id, close, update }: { id: number; close: () 
           <details className="score-review"><summary>Revisar critério com evidência</summary>
             <form className="form-grid" onSubmit={saveAssessment}>
               <label>Critério<select name="criterion" value={criterion} onChange={e => setCriterion(e.target.value)}>
-                {['lacuna','competicao','viabilidade','crescimento','tendencia'].map(key => <option key={key} value={key}>{scoreLabels[key]}</option>)}
+                {['competicao','mercado','viabilidade','recorrencia'].map(key => <option key={key} value={key}>{scoreLabels[key]}</option>)}
               </select></label>
               <label>Pontos (0–{detail.score_breakdown[criterion].max})<input name="points" type="number" min={0}
                 max={detail.score_breakdown[criterion].max} required/></label>
@@ -177,6 +186,7 @@ export function OpportunitySheet({ id, close, update }: { id: number; close: () 
             <label>Nome<input name="name" required maxLength={120}/></label>
             <label>Link da evidência<input name="url" type="url" required maxLength={1800}/></label>
             <label>Preço publicado<input name="price" maxLength={180}/></label>
+            <label>Funcionalidades observadas<input name="features" maxLength={1200}/></label>
             <label className="full">Observação documentada<textarea name="notes" required maxLength={2000} rows={3} placeholder="Funcionalidades ausentes, reclamações, alternativa gratuita ou barreira de entrada"/></label>
             <button className="button secondary" disabled={busy}>Registrar alternativa</button>
           </form>

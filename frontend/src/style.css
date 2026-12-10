@@ -229,3 +229,10 @@ blockquote { margin: 0 0 7px; border-left: 2px solid var(--violet); padding-left
 .score-review { margin-top: 9px; font-size: 12px; color: #d3c6ff; }
 .score-review summary { cursor: pointer; }
 .score-review form { margin-top: 9px; }
+
+/* Score 2.0 states */
+.prov { display: block; color: var(--amber, #d9a441); font-size: 11px; }
+.score-state { margin: 10px 0 4px; padding: 9px 12px; border-radius: 8px; font-size: 13px; line-height: 1.45; }
+.score-state.is-provisional { background: rgba(217, 164, 65, .12); border: 1px solid rgba(217, 164, 65, .35); }
+.score-state.is-validated { background: rgba(63, 185, 132, .12); border: 1px solid rgba(63, 185, 132, .35); }
+.metrics-compact .metric strong { font-size: 22px; }

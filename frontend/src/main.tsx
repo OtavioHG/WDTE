@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useApi, type Opportunity, type Problem } from './api'
 import { Badge, OpportunitySheet, State } from './components'
-import { FormsPage, OpportunitiesPage, OverviewPage, RecordsPage, ReportsPage, SourcesPage } from './pages'
+import { FormsPage, IntelligencePage, OpportunitiesPage, OverviewPage, RecordsPage, ReportsPage, SourcesPage } from './pages'
 import './style.css'
 
 type NavItem = { id: string; label: string; title?: string; description: string; icon: LucideIcon }
@@ -24,6 +24,7 @@ const groups: { label: string; items: NavItem[] }[] = [
     { id: 'coletores', label: 'Monitoramento', title: 'Monitoramento de coletores', description: 'Execute coletas e acompanhe o estado de cada integração.', icon: Radio },
     { id: 'historico', label: 'Histórico de coleta', description: 'Consulte lotes, horários, falhas e contagens de ingestão.', icon: History },
     { id: 'relatorios', label: 'Relatórios', description: 'Gere, consulte e exporte resumos diários e semanais.', icon: FileText },
+    { id: 'ia', label: 'Inteligência e IA', description: 'Monitore o gateway, o consumo de tokens e a fila de tarefas.', icon: Activity },
     { id: 'logs', label: 'Logs e diagnóstico', description: 'Inspecione os eventos registrados pelo sistema.', icon: Terminal },
   ] },
   { label: 'ESPAÇO PESSOAL', items: [
@@ -85,6 +86,7 @@ function App() {
   const page = nav.id === 'visao-geral' ? <OverviewPage {...args}/> : ['radar','ranking','favoritos','projetos'].includes(nav.id)
     ? <OpportunitiesPage {...args}/> : ['fontes','coletores'].includes(nav.id) ? <SourcesPage {...args}/>
     : ['perfil','configuracoes'].includes(nav.id) ? <FormsPage {...args}/> : nav.id === 'relatorios' ? <ReportsPage {...args}/>
+    : nav.id === 'ia' ? <IntelligencePage {...args}/>
     : <RecordsPage {...args}/>
   return <div className="app">
     {menu && <button className="mobile-overlay" aria-label="Fechar menu" onClick={() => setMenu(false)}/>}
