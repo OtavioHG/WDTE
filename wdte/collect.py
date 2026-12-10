@@ -134,9 +134,50 @@ def hn(_, cursor):
     return Batch(rows, {"seen": [i for i in ids if i in seen or i in pending][:500]})
 
 
-def github(_, cursor):
+def github(config, cursor):
+    """GitHub Issues.
+
+    Two modes, chosen by configuration:
+      * search mode (preferred): `query`, `labels`, `min_reactions` build a
+        relevance-targeted /search/issues request. Collecting every recently
+        updated issue turns the radar into a bug tracker feed.
+      * repo mode (legacy): plain /repos/{owner}/{repo}/issues listing.
+    """
+    repos = github_repos() if not config.get("repos") else [r for r in config["repos"]
+                                                            if re.fullmatch(r"[\w.-]+/[\w.-]+", r, re.ASCII)]
+    query = (config.get("query") or "").strip()
+    labels = [l for l in (config.get("labels") or []) if re.fullmatch(r"[\w .:/-]{1,50}", str(l))]
+    min_reactions = int(config.get("min_reactions") or 0)
     rows, checkpoints = [], dict(cursor)
-    for repo in github_repos():
+
+    if query or labels or min_reactions:
+        terms = [query] if query else []
+        terms.append("is:issue")
+        for label in labels:
+            terms.append(f'label:"{label}"')
+        for repo in repos:
+            terms.append(f"repo:{repo}")
+        q = " ".join(t for t in terms if t)
+        page = cursor.get("search_page", 1)
+        per_page = min(100, limit())
+        params = urlencode({"q": q, "sort": "reactions", "order": "desc",
+                            "per_page": per_page, "page": page})
+        result = get_json(f"{GH}/search/issues?{params}", headers=github_headers())
+        if result.get("incomplete_results") and not result.get("items"):
+            raise NetworkError("GitHub recusou a busca.", "BLOCKED")
+        items = result.get("items", [])
+        for item in items:
+            if "pull_request" in item:
+                continue
+            if min_reactions and (item.get("reactions") or {}).get("total_count", 0) < min_reactions:
+                continue
+            rows.append({"id": item["id"], "url": item["html_url"], "title": item["title"],
+                         "body": item.get("body"), "published_at": item.get("created_at"),
+                         "html": False})
+        checkpoints["search_page"] = page + 1 if items else 1
+        return Batch(rows, checkpoints)
+
+    for repo in repos:
         state = cursor.get(repo, {})
         since = state.get("since", (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ"))
         per_page = min(100, limit())
@@ -155,6 +196,35 @@ def github(_, cursor):
             last = items[-1]["updated_at"] if items else state.get("last", since)
             checkpoints[repo] = {"since": last, "page": 1}
     return Batch(rows, checkpoints)
+
+
+def trustpilot(config, cursor):
+    """Trustpilot public API. Reviews of one business unit, newest first.
+
+    Requires TRUSTPILOT_API_KEY and `business_unit_id` in the source config.
+    Only public review content is read; nothing is estimated.
+    """
+    key = os.getenv("TRUSTPILOT_API_KEY", "").strip()
+    unit = (config.get("business_unit_id") or "").strip()
+    if not key or not unit:
+        raise NetworkError("Trustpilot exige TRUSTPILOT_API_KEY e business_unit_id.", "BLOCKED")
+    if not re.fullmatch(r"[A-Za-z0-9]{8,40}", unit):
+        raise ValueError("business_unit_id inválido.")
+    page = int(cursor.get("page", 1))
+    params = urlencode({"apikey": key, "page": page, "perPage": min(100, limit()),
+                        "orderBy": "recency"})
+    result = get_json(f"https://api.trustpilot.com/v1/business-units/{unit}/reviews?{params}")
+    reviews = result.get("reviews", [])
+    rows = []
+    for review in reviews:
+        title = review.get("title") or ""
+        text = review.get("text") or ""
+        rows.append({"id": review.get("id"), "url": f"https://www.trustpilot.com/reviews/{review.get('id')}",
+                     "title": title, "body": text, "published_at": review.get("createdAt"),
+                     "html": False})
+    total_pages = (result.get("links") or [{}])
+    has_next = any("next" in (link.get("rel") or "") for link in total_pages if isinstance(link, dict))
+    return Batch(rows, {"page": page + 1 if has_next and reviews else 1})
 
 
 def discussions(_, cursor):
@@ -280,13 +350,16 @@ def feed(config, cursor):
     return Batch(rows, checkpoint)
 
 
-CONNECTORS = {"hackernews": hn, "github": github, "github-discussions": discussions, "reddit": reddit,
-              "producthunt": producthunt, "stackoverflow": stackoverflow, "feed": feed}
+CONNECTORS = {"hackernews": hn, "github": github, "github-discussions": discussions,
+              "reddit": reddit, "producthunt": producthunt, "stackoverflow": stackoverflow,
+              "feed": feed, "trustpilot": trustpilot}
 
 
 def ready(kind, config):
     if kind == "github":
-        return bool(github_repos())
+        return bool(github_repos() or config.get("repos") or config.get("query") or config.get("labels"))
+    if kind == "trustpilot":
+        return bool(os.getenv("TRUSTPILOT_API_KEY") and config.get("business_unit_id"))
     if kind == "github-discussions":
         return bool(github_repos() and os.getenv("GITHUB_TOKEN"))
     if kind == "reddit":
