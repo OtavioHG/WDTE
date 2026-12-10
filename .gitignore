@@ -12,3 +12,7 @@ playwright-report/
 test-results/
 wdte/static/*
 !wdte/static/.gitkeep
+.wdte-artifacts/
+wdte/model.json.lock
+# corpus duplicado só no pacote, gerado por scripts/package.sh
+wdte/fixtures/

@@ -1,0 +1,230 @@
+{
+  "split": "eval",
+  "path": "<local>/GENERAL_DIVINO/WDTE/wdte-2.0/wdte/fixtures/corpus.jsonl",
+  "documents": 150,
+  "positives": 30,
+  "overall": {
+    "tp": 15,
+    "fp": 15,
+    "fn": 15,
+    "tn": 105,
+    "precision": 0.5,
+    "recall": 0.5,
+    "f1": 0.5,
+    "precision_ci95": [
+      0.3315,
+      0.6685
+    ],
+    "recall_ci95": [
+      0.3315,
+      0.6685
+    ],
+    "support_positive": 30,
+    "support_negative": 120
+  },
+  "by_group": {
+    "gh": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 4,
+      "tn": 2,
+      "precision": 1.0,
+      "recall": 0.6923,
+      "f1": 0.8182,
+      "precision_ci95": [
+        0.7008,
+        1.0
+      ],
+      "recall_ci95": [
+        0.4237,
+        0.8732
+      ],
+      "support_positive": 13,
+      "support_negative": 2
+    },
+    "hn": {
+      "tp": 3,
+      "fp": 3,
+      "fn": 7,
+      "tn": 38,
+      "precision": 0.5,
+      "recall": 0.3,
+      "f1": 0.375,
+      "precision_ci95": [
+        0.1876,
+        0.8124
+      ],
+      "recall_ci95": [
+        0.1078,
+        0.6032
+      ],
+      "support_positive": 10,
+      "support_negative": 41
+    },
+    "rss": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "tn": 14,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "precision_ci95": [
+        0.0,
+        0.0
+      ],
+      "recall_ci95": [
+        0.0,
+        0.0
+      ],
+      "support_positive": 0,
+      "support_negative": 14
+    },
+    "so_en": {
+      "tp": 1,
+      "fp": 9,
+      "fn": 1,
+      "tn": 18,
+      "precision": 0.1,
+      "recall": 0.5,
+      "f1": 0.1667,
+      "precision_ci95": [
+        0.0179,
+        0.4042
+      ],
+      "recall_ci95": [
+        0.0945,
+        0.9055
+      ],
+      "support_positive": 2,
+      "support_negative": 27
+    },
+    "so_pt": {
+      "tp": 2,
+      "fp": 3,
+      "fn": 3,
+      "tn": 33,
+      "precision": 0.4,
+      "recall": 0.4,
+      "f1": 0.4,
+      "precision_ci95": [
+        0.1176,
+        0.7693
+      ],
+      "recall_ci95": [
+        0.1176,
+        0.7693
+      ],
+      "support_positive": 5,
+      "support_negative": 36
+    }
+  },
+  "by_source": {
+    "github": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 4,
+      "tn": 2,
+      "precision": 1.0,
+      "recall": 0.6923,
+      "f1": 0.8182,
+      "precision_ci95": [
+        0.7008,
+        1.0
+      ],
+      "recall_ci95": [
+        0.4237,
+        0.8732
+      ],
+      "support_positive": 13,
+      "support_negative": 2
+    },
+    "hn": {
+      "tp": 3,
+      "fp": 3,
+      "fn": 7,
+      "tn": 38,
+      "precision": 0.5,
+      "recall": 0.3,
+      "f1": 0.375,
+      "precision_ci95": [
+        0.1876,
+        0.8124
+      ],
+      "recall_ci95": [
+        0.1078,
+        0.6032
+      ],
+      "support_positive": 10,
+      "support_negative": 41
+    },
+    "ptso": {
+      "tp": 2,
+      "fp": 3,
+      "fn": 3,
+      "tn": 33,
+      "precision": 0.4,
+      "recall": 0.4,
+      "f1": 0.4,
+      "precision_ci95": [
+        0.1176,
+        0.7693
+      ],
+      "recall_ci95": [
+        0.1176,
+        0.7693
+      ],
+      "support_positive": 5,
+      "support_negative": 36
+    },
+    "rss": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "tn": 14,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "precision_ci95": [
+        0.0,
+        0.0
+      ],
+      "recall_ci95": [
+        0.0,
+        0.0
+      ],
+      "support_positive": 0,
+      "support_negative": 14
+    },
+    "stackoverflow": {
+      "tp": 1,
+      "fp": 9,
+      "fn": 1,
+      "tn": 18,
+      "precision": 0.1,
+      "recall": 0.5,
+      "f1": 0.1667,
+      "precision_ci95": [
+        0.0179,
+        0.4042
+      ],
+      "recall_ci95": [
+        0.0945,
+        0.9055
+      ],
+      "support_positive": 2,
+      "support_negative": 27
+    }
+  },
+  "latency_ms": {
+    "p50": 3.58,
+    "p95": 15.02
+  },
+  "config": {
+    "t_doc": 0.7,
+    "t_sent": 0.6,
+    "w_model": 0.8,
+    "w_lexicon": 0.2
+  },
+  "thresholds_met": true
+}

@@ -1,29 +1,134 @@
-# Relatório de testes
+# Relatório de testes — WDTE 3.0
 
-Execução local em 8 de dezembro de 2026.
+Execução local em 10 de dezembro de 2026. Linux 7.3.6-arch1-1, Python 3.14.10
+(venv do projeto), Node 26.13.1, Chromium 1255.
+
+## Suíte automatizada
+
+```
+python -m unittest discover -s tests -v
+Ran 58 tests in 2.816s
+OK
+```
+
+Log completo: `docs/evidence/python-tests-3.0.log`.
 
 | Verificação | Resultado | Evidência |
 |---|---|---|
-| Unidade e integração Python | PASS — 21 testes | Migrações, classificação bilíngue, deduplicação, agrupamento, score, revisão, concorrência, proveniência e controles de entrada |
-| Conectores com fixtures | PASS | Hacker News, GitHub Issues/Discussions, Reddit, Product Hunt, Stack Overflow e RSS. Sem tráfego de rede nos testes |
-| API HTTP | PASS em processo | Bytes da requisição passam pelo handler real. Verificação de Host, Origin, tipos de conteúdo, paginação e mutações |
-| Bundle React e TypeScript | PASS | Compilação a partir de npm ci offline e lockfile |
-| Integração do dashboard | PASS em DOM de teste | Busca, ficha, favorito, projeto e relatório com bundle real e API/SQLite por transporte em processo |
-| Playwright em navegador | BLOCKED | O ambiente negou a abertura da porta em loopback. Chromium também indisponível no conector de navegador |
-| Coleta direta | BLOCKED | Hacker News registrou falha de DNS, 0 lidos e 0 inseridos |
-| Pipeline com amostra pública | PASS | 2 documentos IMPORT, 2 problemas e 2 oportunidades. Sem dados MOCK nessa execução |
-| Telegram | PASS com fixture, NOT_TESTED ao vivo | Comandos, filtro de origem e deduplicação testados. Validação externa exige token e chat |
-| Provedor de IA opcional | PASS com fixture, NOT_TESTED ao vivo | Trecho inventado recusado e erro de transporte mantém fila |
-| Backup SQLite | PASS | Cópia verificada e restauração em banco independente, com comparação do ranking |
+| Migração v1 → v5 e idempotência | PASS | schema, `task_queue`, `ai_cache`, `ai_usage`, `ai_state` |
+| Migração reescreve critérios legados | PASS | `lacuna`/`crescimento` → `mercado` preservando linhas |
+| Tetos do Score 2.0 somam 100 e são alcançáveis | PASS | teste por critério |
+| Entrada desconhecida vale 0 e marca provisório | PASS | `scoring.compute` |
+| Revisão com URL recalcula e valida | PASS | `potential`/`provisional`/`validated_at` |
+| Revisão sem URL é rejeitada | PASS | `service.assess` |
+| Detector separa demanda de anúncio | PASS | camada 1 |
+| Léxico cobre inglês e português | PASS | 9 frases, 2 idiomas |
+| Trecho de evidência é literal e limitado | PASS | 18–420 caracteres |
+| Pagamento nunca é inferido | PASS | sinal sem declaração → `payment=False` |
+| Deduplicação e isolamento de origem | PASS | digest + id externo |
+| Agrupamento de necessidades semelhantes | PASS | 2 documentos → 1 cluster |
+| Necessidades distintas não se fundem | PASS | 2 clusters |
+| Sanitização de HTML e validação de entrada | PASS | `<script>` removido |
+| Análise idempotente sob concorrência | PASS | 3 threads, 1 scan |
+| Hacker News incremental | PASS | checkpoint por ID |
+| GitHub busca por label/frase/reações | PASS | `/search/issues`, PR ignorado |
+| Trustpilot exige chave e unidade | PASS | `NetworkError` explícito |
+| Stack Overflow registra backoff | PASS | campo no checkpoint |
+| RSS com ETag e rejeição de DTD | PASS | 304 e `BLOCKED` |
+| Resolução pública de feed e limite de gzip | PASS | 5 faixas de IP privado |
+| Cliente de IA desativado sem configuração | PASS | `ProviderUnavailable` |
+| Cache e contabilidade de tokens | PASS | 2ª chamada não vai à rede |
+| Retry de schema único e falha explícita | PASS | `SchemaError` |
+| Circuit breaker abre após 3 falhas | PASS | estado em `ai_state` |
+| Camada 2 rejeita trecho não literal | PASS | comparação por substring |
+| Falha do gateway preserva a fila | PASS | `pending` inalterado |
+| Perfil, favorito, projeto, concorrente, relatório | PASS | exportação Markdown |
+| Cabeçalhos HTTP e mutações | PASS | CSP, 403/415/400 |
+| Autenticação por token | PASS | 401 sem token, 200 com |
+| Coleta via API enfileira em vez de bloquear | PASS | `task_queue` PENDING |
+| Falha de tarefa não mata a fila | PASS | registro `FAILED` |
+| Backup, restauração e CLI | PASS | `journal_mode=delete` |
+| Telegram filtra origem e deduplica | PASS | `notify_once` único |
+| Telegram respeita teto diário | PASS | `THROTTLED` |
+| Ciclo do worker | PASS | drena fila e analisa |
+| Demo e amostra arquivada | PASS | MOCK e IMPORT isolados |
+| Faixas de prioridade | PASS | 10 limites |
+| Corpus: tamanho, equilíbrio, diversidade | PASS | 428 documentos, 5 grupos |
+| Corpus: métricas no split de avaliação | PASS | P 0,50 / R 0,50 / F1 0,50 |
+| Corpus: anúncios não são sinalizados | PASS | 0 falsos positivos em 14 |
+| Corpus: feature requests são encontrados | PASS | recall 0,69 |
+| Corpus: supera o motor 2.0 | PASS | F1 0,50 vs 0,43 |
+| Corpus: latência p95 < 60 ms | PASS | 13,6 ms |
+| NLP: normalização, stemming, bigramas, idioma | PASS | 6 testes |
+| NLP: Naive Bayes separa demanda de anúncio | PASS | probabilidade ordenada |
+| Modelo: escrita atômica e histórico | PASS | sha256 + versão arquivada |
+| Modelo: ponto de operação congelado | PASS | alteração recusada sem override |
+| Modelo: override explícito é registrado | PASS | `drifted=true` no histórico |
+| Modelo: segundo escritor bloqueado pelo lock | PASS | `RuntimeError` |
+| Modelo: nenhum arquivo temporário residual | PASS | diretório limpo |
+| Modelo: rollback por digest | PASS | restaura versão anterior |
+| Conjunto independente (holdout) | PASS | P 0,723 IC[0,582–0,831] · R 0,337 IC[0,252–0,433] |
+
+## Frontend
+
+```
+cd frontend && npx tsc --noEmit      -> 0 erros
+npm run build                        -> built in 2.60s
+node e2e.mjs                         -> PASS (navegação, busca, ficha, favoritos,
+                                        projetos, relatórios, download, mobile)
+```
+
+Validação adicional em Chromium real contra o servidor ao vivo com 173 documentos
+coletados: badge "API conectada", 55 oportunidades no radar, ficha exibindo
+"Score provisório. Potencial de 57/100…", página *Inteligência e IA* com três
+painéis (gateway, consumo de tokens, fila), página de inteligência competitiva.
+
+## Conjunto independente
+
+`wdte eval --split holdout` sobre 269 documentos coletados depois do congelamento
+do modelo, nunca usados para treino nem calibração:
+
+```
+geral      P 0,723  IC95 [0,582; 0,831]   R 0,337  IC95 [0,252; 0,433]
+github     P 1,000  R 0,675   (40, todos positivos por construção)
+hackernews P 0,350  R 0,115   (224)
+so_pt      P —      R 0,000   (5)
+```
+
+O recall caiu de 0,50 (calibração) para 0,34 (independente) enquanto a precisão
+subiu de 0,50 para 0,72. A 3.0 é uma melhora de precisão; o ganho de recall não
+generalizou. Análise completa em `INTELLIGENCE.md` §5.
+
+## Coleta real
+
+| Fonte | Resultado | Observação |
+|---|---|---|
+| Hacker News | PASS — 16 docs | incremental por checkpoint |
+| Stack Overflow | PASS — 7 docs | sem chave de API |
+| RSS (blog Python) | PASS — 50 docs | 304 na segunda execução |
+| GitHub Issues | PASS — 100 docs | `"i wish there was" label:enhancement`, 55 oportunidades |
+
+Total da rodada: 173 documentos, 55 problemas, 55 oportunidades, 2 lotes de análise.
+
+## O que NÃO foi testado ao vivo
+
+| Item | Estado | Motivo |
+|---|---|---|
+| Reddit | BLOCKED | sem `REDDIT_ACCESS_TOKEN` |
+| Product Hunt | BLOCKED | sem token e sem autorização de termos |
+| GitHub Discussions | BLOCKED | sem token |
+| Trustpilot | BLOCKED | sem `TRUSTPILOT_API_KEY` |
+| Telegram | BLOCKED | sem token e chat |
+| Gateway de IA real | BLOCKED | nenhum gateway ativo; sem autorização para custo |
+
+Nesses casos o contrato está coberto por fixture e o comportamento de falha por
+teste. Nada foi declarado operacional sem coleta real.
 
 ## Reproduzir
 
 ```bash
-python -W error::ResourceWarning -m unittest discover -s tests -v
-npm --prefix frontend run build
-npm --prefix frontend run test:e2e
+python -m unittest discover -s tests -v
+cd frontend && npx tsc --noEmit && npm run build && node e2e.mjs
+scripts/wdte eval --split eval
+PYTHONPATH=. python scripts/benchmark.py --documents 1000
 ```
-
-O teste alternativo de DOM usa jsdom 26, disponível separadamente, e roda via `WDTE_JSDOM_PATH=/caminho/para/jsdom node frontend/dom-check.mjs`. Ele executa o bundle de produção e usa uma ponte de teste por stdin para a API real. Ele não mede renderização visual.
-
-Logs: [Python](docs/evidence/python-tests.log), [instalação](docs/evidence/install.log), [dashboard DOM](docs/evidence/dashboard-dom.log), [Playwright](docs/evidence/playwright.log), [coleta](docs/evidence/hackernews-attempt.json).

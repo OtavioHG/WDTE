@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wdte"
-version = "2.0.0"
+version = "3.0.0"
 description = "Inteligência de oportunidades com evidências rastreáveis"
 requires-python = ">=3.11"
 
@@ -15,4 +15,4 @@ wdte = "wdte.cli:main"
 include = ["wdte*"]
 
 [tool.setuptools.package-data]
-wdte = ["*.sql", "static/*", "static/assets/*"]
+wdte = ["*.sql", "model.json", "static/*", "static/assets/*", "fixtures/*.jsonl"]

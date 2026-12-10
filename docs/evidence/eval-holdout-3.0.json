@@ -1,0 +1,154 @@
+{
+  "split": "holdout",
+  "path": "<local>/GENERAL_DIVINO/WDTE/wdte-2.0/tests/fixtures/corpus_holdout.jsonl",
+  "documents": 269,
+  "positives": 101,
+  "overall": {
+    "tp": 34,
+    "fp": 13,
+    "fn": 67,
+    "tn": 155,
+    "precision": 0.7234,
+    "recall": 0.3366,
+    "f1": 0.4595,
+    "precision_ci95": [
+      0.5824,
+      0.8306
+    ],
+    "recall_ci95": [
+      0.252,
+      0.4333
+    ],
+    "support_positive": 101,
+    "support_negative": 168
+  },
+  "by_group": {
+    "gh": {
+      "tp": 27,
+      "fp": 0,
+      "fn": 13,
+      "tn": 0,
+      "precision": 1.0,
+      "recall": 0.675,
+      "f1": 0.806,
+      "precision_ci95": [
+        0.8754,
+        1.0
+      ],
+      "recall_ci95": [
+        0.5202,
+        0.7992
+      ],
+      "support_positive": 40,
+      "support_negative": 0
+    },
+    "hn": {
+      "tp": 7,
+      "fp": 13,
+      "fn": 54,
+      "tn": 150,
+      "precision": 0.35,
+      "recall": 0.1148,
+      "f1": 0.1728,
+      "precision_ci95": [
+        0.1812,
+        0.5671
+      ],
+      "recall_ci95": [
+        0.0567,
+        0.2184
+      ],
+      "support_positive": 61,
+      "support_negative": 163
+    },
+    "so_pt": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "tn": 5,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "precision_ci95": [
+        0.0,
+        0.0
+      ],
+      "recall_ci95": [
+        0.0,
+        0.0
+      ],
+      "support_positive": 0,
+      "support_negative": 5
+    }
+  },
+  "by_source": {
+    "github": {
+      "tp": 27,
+      "fp": 0,
+      "fn": 13,
+      "tn": 0,
+      "precision": 1.0,
+      "recall": 0.675,
+      "f1": 0.806,
+      "precision_ci95": [
+        0.8754,
+        1.0
+      ],
+      "recall_ci95": [
+        0.5202,
+        0.7992
+      ],
+      "support_positive": 40,
+      "support_negative": 0
+    },
+    "hackernews": {
+      "tp": 7,
+      "fp": 13,
+      "fn": 54,
+      "tn": 150,
+      "precision": 0.35,
+      "recall": 0.1148,
+      "f1": 0.1728,
+      "precision_ci95": [
+        0.1812,
+        0.5671
+      ],
+      "recall_ci95": [
+        0.0567,
+        0.2184
+      ],
+      "support_positive": 61,
+      "support_negative": 163
+    },
+    "so_pt": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "tn": 5,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "precision_ci95": [
+        0.0,
+        0.0
+      ],
+      "recall_ci95": [
+        0.0,
+        0.0
+      ],
+      "support_positive": 0,
+      "support_negative": 5
+    }
+  },
+  "latency_ms": {
+    "p50": 2.27,
+    "p95": 8.57
+  },
+  "config": {
+    "t_doc": 0.7,
+    "t_sent": 0.6,
+    "w_model": 0.8,
+    "w_lexicon": 0.2
+  },
+  "thresholds_met": false
+}

@@ -1,35 +1,85 @@
-# Fontes e conectores
+# Conectores e procedência — WDTE 3.0
 
-| Fonte | Método implementado | Configuração | Validação nesta entrega |
-|---|---|---|---|
-| Hacker News | API Firebase Ask HN e itens | Nenhuma | Fixture PASS, rede direta BLOCKED por DNS, amostra pública IMPORT PASS |
-| GitHub Issues | REST Issues, ignora pull requests | WDTE_GITHUB_REPOS, GITHUB_TOKEN opcional | Fixture PASS, LIVE NOT_TESTED |
-| GitHub Discussions | GraphQL com paginação | Repositórios e token com acesso | Fixture PASS, LIVE NOT_TESTED |
-| Reddit | API OAuth, listagem recente | WDTE_REDDIT_SUBREDDITS, REDDIT_ACCESS_TOKEN | Fixture PASS, LIVE NOT_TESTED |
-| Product Hunt | API GraphQL | PRODUCT_HUNT_TOKEN, WDTE_PRODUCT_HUNT_AUTHORIZED=1 | Fixture PASS, LIVE NOT_TESTED |
-| Stack Overflow | Stack Exchange API | Consulta e STACKEXCHANGE_KEY opcional | Fixture PASS, LIVE NOT_TESTED |
-| RSS, fóruns e sites personalizados | RSS 2/Atom público via HTTPS | URL autorizada | Fixture com ETag PASS, LIVE NOT_TESTED |
-| Indie Hackers, Reclame Aqui, G2, Capterra, Trustpilot, Voicepit e Problemo | Catálogo, importação ou feed autorizado | Arquivo com atribuição ou feed autorizado | Integrações nativas não implementadas |
-| Demonstração | Gerador local explícito | scripts/wdte demo | MOCK PASS |
+Estado verificado em 2026-12-10 com chamadas reais às APIs públicas.
 
-- Use APIs e feeds disponibilizados para a finalidade em questão. Confirme limites, termos e licença de cada fonte.
-- Para Product Hunt, habilite a variável de autorização quando o uso estiver de acordo com seus termos. A documentação restringe uso comercial sem contato com a plataforma. [Documentação Product Hunt](https://api.producthunt.com/v2/docs)
-- O operador provisiona e renova o token OAuth do Reddit. Use repositórios públicos e tokens de escopo mínimo no GitHub. [REST Issues](https://docs.github.com/en/rest/issues/issues)
-- Hacker News processa até 16 itens inéditos da lista Ask HN por execução. Reddit lê uma janela recente. A cobertura depende da cadência, dos limites e da retenção de cada API. [API oficial Hacker News](https://github.com/HackerNews/API)
-- Stack Exchange aplica backoff quando indicado na resposta e impõe limites para paginação sem credenciais. [API Stack Exchange](https://api.stackexchange.com/docs)
+| Fonte | Método | API oficial | Configuração | Verificação |
+|---|---|---|---|---|
+| Hacker News | Firebase `askstories` + `item` | Sim | nenhuma | **LIVE PASS** — 16 docs/execução, incremental |
+| Stack Overflow | Stack Exchange 2.3 `/search/advanced` | Sim | consulta | **LIVE PASS** — 7 docs |
+| RSS / Atom | HTTPS direto com ETag/Last-Modified | N/A | URL | **LIVE PASS** — 50 docs; 304 na 2ª execução |
+| GitHub Issues | `/search/issues` com frase, label e reações | Sim | `query`, `labels`, `min_reactions`, `repos` | **LIVE PASS** — 100 docs com `"i wish there was" label:enhancement` |
+| GitHub Discussions | GraphQL paginado | Sim | repositórios + token | Fixture PASS / LIVE BLOCKED (token) |
+| Reddit | OAuth `/r/{sub}/new` | Sim | subreddits + token | Fixture PASS / LIVE BLOCKED (token) |
+| Product Hunt | GraphQL | Sim, com termos restritivos | token + autorização explícita | Fixture PASS / LIVE BLOCKED |
+| Trustpilot | `/v1/business-units/{id}/reviews` | Sim (chave pública) | `TRUSTPILOT_API_KEY` + `business_unit_id` | Fixture PASS / LIVE BLOCKED (chave) |
+| Indie Hackers | — | Não existe | importação manual | SEM CONECTOR — termos proíbem coleta automatizada |
+| Reclame Aqui | — | Não existe | importação manual | SEM CONECTOR — apenas via parceria |
+| G2 | — | API de fornecedor | importação manual | SEM CONECTOR |
+| Capterra | — | Não existe | importação manual | SEM CONECTOR — adquirida pela G2 |
+| Voicepit | — | Não confirmado | importação manual | SEM CONECTOR — é concorrente do WDTE |
+| Problemo | — | Não verificado | importação manual | SEM CONECTOR |
+| Importação CSV/JSON | manual | N/A | arquivo até 2 MB | PASS |
 
-A primeira versão retém o primeiro snapshot de cada identidade e deduplica conteúdo exato por origem. Usa checkpoints, IDs já vistos, rate limiting por host por processo, retry com backoff e cache condicional de feeds. Alterar a URL ou a busca reinicia o checkpoint. O filtro `WDTE_KEYWORDS` vale para coleta direta.
+## Modos do GitHub
+
+O modo antigo baixava as issues atualizadas mais recentes de um repositório — o que
+transforma o radar em um leitor de bug tracker. Agora existem dois modos, escolhidos
+pela configuração:
+
+1. **Busca direcionada** (preferido) — `query`, `labels`, `min_reactions` montam uma
+   requisição `/search/issues`. Exemplo que funcionou:
+   `{"query": "\"i wish there was\"", "labels": ["enhancement"], "min_reactions": 2}`
+   → 100 issues de demanda real, 55 oportunidades.
+2. **Listagem por repositório** (legado) — `/repos/{owner}/{repo}/issues`.
+
+Limite medido: 60 requisições/hora sem token (o contador chegou a 3 restantes após
+57 usos durante a auditoria). Use `GITHUB_TOKEN` em operação contínua.
+
+## Configuração por fonte
+
+```bash
+scripts/wdte source-config github --query '"i wish there was"'
+scripts/wdte source-config stackoverflow --query "is there a tool for"
+scripts/wdte source-config rss --url https://exemplo.org/feed
+scripts/wdte source-config trustpilot --business_unit_id <id>   # chave no ambiente
+```
+
+Via API/dashboard: `PUT /api/sources/{id}` com JSON
+(`query`, `labels`, `min_reactions`, `repos`, `business_unit_id`, `url`).
 
 ## Estados
 
-- `LIVE` — última tentativa direta bem-sucedida, ainda que o lote tenha zero novos documentos.
+- `LIVE` — última tentativa direta bem-sucedida, mesmo com zero documentos novos.
 - `DEGRADED` — erro transitório, DNS, resposta inesperada ou parte do lote rejeitada.
-- `BLOCKED` — acesso recusado, autenticação inválida, redirecionamento ou destino de feed proibido.
-- `NOT_CONFIGURED` — fonte inativa ou primeira coleta direta pendente.
-- `MOCK` — fonte de demonstração. Importações têm origem `IMPORT` no histórico.
+- `BLOCKED` — acesso recusado (401/403/451), redirecionamento ou destino de feed proibido.
+- `NOT_CONFIGURED` — fonte inativa ou sem credencial.
+- `MOCK` — demonstração. Importações têm origem `IMPORT` no histórico.
 
-## Importação
+## Regras de coleta
 
-JSON recebe lista de objetos e CSV usa cabeçalho. Campos: `url`, `title`, `body`, `id` opcional e `published_at` opcional em ISO 8601 ou timestamp Unix no JSON. `html` é opcional em JSON e controla a leitura de HTML. A URL e pelo menos um campo textual são obrigatórios. Limites: 2 MB e 5.000 registros.
+- Use apenas APIs e feeds disponibilizados para a finalidade pretendida. Confirme
+  limites, termos e licença de cada fonte.
+- **Hacker News**: até 16 itens inéditos de Ask HN por execução, checkpoint por ID.
+- **Stack Overflow**: respeita o campo `backoff` da resposta e o registra no
+  checkpoint; sem chave, a cota é de ~300 requisições/dia por IP.
+- **GitHub**: 60 req/h sem token, 5.000/h com token; pull requests são ignorados.
+- **RSS**: cache condicional por ETag/Last-Modified; DTD é rejeitado por segurança.
+- **Trustpilot**: lê apenas avaliações públicas de uma unidade de negócio.
+- Feeds configuráveis precisam resolver para endereços públicos — o transporte usa
+  o IP validado e recusa redirecionamento (proteção contra SSRF).
 
-A amostra contém títulos editoriais e trechos curtos dos posts públicos. Foi obtida por consulta manual e mantém a atribuição. [Digital Life Concierge](https://news.ycombinator.com/item?id=43772295) · [Backup no Linux](https://news.ycombinator.com/item?id=28758415)
+## Deduplicação
+
+Três níveis, todos ativos:
+
+1. `UNIQUE(source_id, origin, external_id)` — mesmo item não entra duas vezes.
+2. `UNIQUE(origin, digest)` — mesmo conteúdo não entra duas vezes, mesmo com id
+   externo diferente.
+3. Supressão de quase-duplicata no agrupamento (similaridade ≥ 0,94): cópias
+   sindicadas não inflam a frequência e, portanto, não inflam o score.
+
+## Importação manual
+
+JSON: lista de objetos. CSV: cabeçalho. Campos `url`, `title`, `body`, `id`
+opcional e `published_at` opcional (ISO 8601 ou timestamp Unix). A URL e pelo menos
+um campo textual são obrigatórios. Limites: 2 MB e 5.000 registros.
