@@ -10,6 +10,7 @@ from . import service
 from .api import STATIC, serve
 from .collect import MAX_IMPORT, collect, import_records, parse_import, ready
 from .db import db_path, init, load_env
+from . import jobs
 from .demo import seed
 from .intelligence import analyze
 from .network import NetworkError
@@ -33,11 +34,16 @@ def parser():
         command.add_argument("--limit", type=int, default=20)
         command.add_argument("--min-score", type=int, default=0)
     sub.add_parser("sources", help="lista fontes e estados")
-    configure = sub.add_parser("source-config", help="configura feed HTTPS ou consulta Stack Overflow")
+    configure = sub.add_parser("source-config",
+                               help="configura feed, consulta, busca no GitHub ou unidade Trustpilot")
     configure.add_argument("source")
     group = configure.add_mutually_exclusive_group(required=True)
     group.add_argument("--url")
     group.add_argument("--query")
+    group.add_argument("--business-unit-id", dest="business_unit_id")
+    configure.add_argument("--labels", help="labels do GitHub separadas por vírgula")
+    configure.add_argument("--min-reactions", type=int, default=None)
+    configure.add_argument("--repos", help="repositórios do GitHub separados por vírgula")
     imp = sub.add_parser("import", help="importa CSV ou JSON")
     imp.add_argument("file", type=Path)
     imp.add_argument("--source", default="import")
@@ -59,6 +65,13 @@ def parser():
     restore.add_argument("--replace", action="store_true")
     telegram = sub.add_parser("telegram", help="diagnóstico do Telegram")
     telegram.add_argument("action", choices=["test"])
+    sub.add_parser("ai-doctor", help="valida o gateway OpenAI-compatible (NEXUS)")
+    sub.add_parser("auth-token", help="mostra o token de operador (uso local)")
+    evaluation = sub.add_parser("eval", help="avalia o detector no corpus rotulado")
+    evaluation.add_argument("--split", default="eval", choices=["dev", "eval", "all", "holdout"])
+    queue = sub.add_parser("queue", help="inspeciona ou drena a fila de tarefas")
+    queue.add_argument("action", nargs="?", default="list", choices=["list", "drain"])
+    queue.add_argument("--limit", type=int, default=4)
     return cli
 
 
@@ -110,7 +123,15 @@ def run(args):
         elif cmd == "sources":
             print_json(service.sources())
         elif cmd == "source-config":
-            print_json(service.configure_source(args.source, {"url": args.url or "", "query": args.query or ""}))
+            payload = {"url": args.url or "", "query": args.query or "",
+                       "business_unit_id": args.business_unit_id or ""}
+            if args.labels:
+                payload["labels"] = [v.strip() for v in args.labels.split(",") if v.strip()]
+            if args.repos:
+                payload["repos"] = [v.strip() for v in args.repos.split(",") if v.strip()]
+            if args.min_reactions is not None:
+                payload["min_reactions"] = args.min_reactions
+            print_json(service.configure_source(args.source, payload))
         elif cmd == "import":
             with args.file.open("rb") as file:
                 records = parse_import(file.read(MAX_IMPORT + 1), args.file.suffix.lower().lstrip("."))
@@ -146,12 +167,38 @@ def run(args):
             from .telegram import api
             user = api("getMe", {})
             print_json({"connected": True, "bot": user.get("username")})
+        elif cmd == "ai-doctor":
+            from .ai import Client
+            client = Client()
+            if not client.base:
+                print_json({"configured": False,
+                            "hint": "Defina NEXUS_BASE_URL (ex.: http://127.0.0.1:8787/v1) e "
+                                    "NEXUS_MODEL, ou WDTE_AI_BASE_URL/WDTE_AI_MODEL. "
+                                    "Rode scripts/wdte ai-doctor depois de configurar."})
+            else:
+                print_json(client.health())
+        elif cmd == "auth-token":
+            from . import auth
+            print(auth.ensure_token())
+        elif cmd == "eval":
+            from . import evaluate
+            path = evaluate.HOLDOUT if args.split == "holdout" else None
+            result = evaluate.evaluate(split=args.split, path=path)
+            print_json(result)
+            return 0 if result["thresholds_met"] else 3
+        elif cmd == "queue":
+            jobs.register_defaults()
+            if args.action == "drain":
+                print_json({"processed": jobs.run_next(args.limit)})
+            else:
+                print_json({"pending": jobs.pending_count(), "items": jobs.list_tasks(50)})
     return 0
 
 
 def main():
     os.umask(0o077)
     load_env()
+    jobs.register_defaults()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
         return run(parser().parse_args())

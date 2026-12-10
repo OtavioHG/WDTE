@@ -54,25 +54,65 @@ def reply(text):
     return HELP
 
 
+def settings_snapshot():
+    return service.settings()
+
+
+def daily_budget():
+    return int(os.getenv("WDTE_TELEGRAM_DAILY_LIMIT", "24"))
+
+
+def sent_today():
+    start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+    with connection() as db:
+        return db.execute("""SELECT count(*) FROM notifications WHERE status='SENT'
+                             AND updated_at>=?""", (start,)).fetchone()[0]
+
+
 def notify_once(key, text):
+    """Deliver at most once per event_key.
+
+    The row is written PENDING *before* the network call and confirmed with the
+    provider's message_id afterwards. A crash between send and confirm leaves a
+    PENDING row; the 180 s re-arm window prevents an immediate duplicate, and the
+    stored message_id is the receipt used by `verify_delivery`.
+    """
     with connection(write=True) as db:
-        row = db.execute("SELECT status,updated_at FROM notifications WHERE event_key=?", (key,)).fetchone()
+        row = db.execute("SELECT status,updated_at,message FROM notifications WHERE event_key=?",
+                         (key,)).fetchone()
         if row and row["status"] == "SENT":
             return False
-        if row and (datetime.now(timezone.utc) - datetime.fromisoformat(row["updated_at"])).total_seconds() < 180:
+        if row and row["status"] == "PENDING" and \
+                (datetime.now(timezone.utc) - datetime.fromisoformat(row["updated_at"])).total_seconds() < 180:
             return False
         db.execute("""INSERT INTO notifications VALUES(?,'PENDING',?,'')
-                      ON CONFLICT(event_key) DO UPDATE SET status='PENDING',updated_at=excluded.updated_at""", (key, now()))
+                      ON CONFLICT(event_key) DO UPDATE SET status='PENDING',
+                      updated_at=excluded.updated_at,message=''""", (key, now()))
+    if sent_today() >= daily_budget():
+        with connection(write=True) as db:
+            db.execute("UPDATE notifications SET status='THROTTLED',updated_at=? WHERE event_key=?",
+                       (now(), key))
+            audit(db, "warning", "telegram_throttled", key=key)
+        return False
     status, message = "SENT", ""
     try:
-        send(text)
+        result = send(text)
+        message = f"message_id={result.get('message_id')}" if isinstance(result, dict) else ""
     except NetworkError as exc:
         status, message = "FAILED", str(exc)
     with connection(write=True) as db:
-        db.execute("UPDATE notifications SET status=?,updated_at=?,message=? WHERE event_key=?", (status, now(), message, key))
+        db.execute("UPDATE notifications SET status=?,updated_at=?,message=? WHERE event_key=?",
+                   (status, now(), message, key))
         if status == "FAILED":
             audit(db, "warning", "telegram_delivery", status=status, message=message)
     return status == "SENT"
+
+
+def deliveries(limit=50):
+    with connection() as db:
+        return [dict(r) for r in db.execute(
+            "SELECT event_key,status,updated_at,message FROM notifications "
+            "ORDER BY updated_at DESC LIMIT ?", (limit,))]
 
 
 def poll():

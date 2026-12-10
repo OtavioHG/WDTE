@@ -7,15 +7,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import service
+from . import auth, competitive, jobs, service
+from .ai import usage_summary
 from .collect import MAX_IMPORT, collect, import_records, parse_import
 from .db import dump
 from .intelligence import analyze
+from . import telegram
 
 STATIC = Path(__file__).with_name("static")
 COLLECT_SLOT = threading.Lock()
 MAX_BODY = MAX_IMPORT + 8192
-API_VERSION = "2.0.0"
+API_VERSION = "3.0.0"
 LOG = logging.getLogger("wdte")
 
 
@@ -54,6 +56,22 @@ def dispatch(method, url, body=b""):
             return service.profile()
         if path == "/api/settings":
             return service.settings()
+        if path == "/api/ai/usage":
+            return usage_summary(int(param("days", 1)))
+        if path == "/api/ai/health":
+            from .ai import Client
+            return Client().health() if Client().base else {"configured": False}
+        if path == "/api/jobs":
+            return {"pending": jobs.pending_count(), "items": jobs.list_tasks(int(param("limit", 50)))}
+        if path == "/api/deliveries":
+            return telegram.deliveries(int(param("limit", 50)))
+        if path == "/api/queue":
+            return {"pending": jobs.pending_count(), "items": jobs.list_tasks(20)}
+        if path == "/api/competitive":
+            return competitive.summary()
+        match = re.fullmatch(r"/api/competitive/(\d+)", path)
+        if match:
+            return competitive.dossier(int(match[1]))
         if path == "/api/search":
             q = param("q")
             if len(q.strip()) < 2:
@@ -88,14 +106,21 @@ def dispatch(method, url, body=b""):
             source = data.get("source")
             if source is not None and (not isinstance(source, str) or not re.fullmatch(r"[a-z-]{2,45}", source)):
                 raise ValueError("Fonte inválida.")
-            if not COLLECT_SLOT.acquire(blocking=False):
-                raise HTTPError(409, "Já existe uma coleta solicitada pelo dashboard.")
-            try:
-                return collect(source)
-            finally:
-                COLLECT_SLOT.release()
+            if param("wait") == "1":
+                # Synchronous path kept for CLI parity and tests; the dashboard uses the queue.
+                if not COLLECT_SLOT.acquire(blocking=False):
+                    raise HTTPError(409, "Já existe uma coleta solicitada pelo dashboard.")
+                try:
+                    return collect(source)
+                finally:
+                    COLLECT_SLOT.release()
+            return {"queued": jobs.enqueue("collect", {"source": source}), "kind": "collect"}
         if path == "/api/analyze" and method == "POST":
-            return analyze()
+            if param("wait") == "1":
+                return analyze()
+            return {"queued": jobs.enqueue("analyze", {}), "kind": "analyze"}
+        if path == "/api/queue/drain" and method == "POST":
+            return {"processed": jobs.run_next(int(data.get("limit", 4)))}
         if path == "/api/reports" and method == "POST":
             return service.report(data.get("period", "weekly"))
         match = re.fullmatch(r"/api/opportunities/(\d+)/(favorite|selected|competitors|assessments)", path)
@@ -169,6 +194,9 @@ class Handler(BaseHTTPRequestHandler):
             origin = self.headers.get("Origin")
             if origin and origin != f"http://{host}":
                 raise HTTPError(403, "Origem inválida.")
+            if auth.required(self.server.server_address[0]):
+                if not auth.verify(self.headers.get("Authorization")):
+                    raise HTTPError(401, "Token de operador obrigatório.")
             if self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"} and self.command != "GET":
                 raise HTTPError(403, "Requisição externa recusada.")
             path = urlsplit(self.path).path

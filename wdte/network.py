@@ -115,7 +115,7 @@ def request(url, *, headers=None, payload=None, custom=False, retries=2, method=
         except socket.gaierror:
             raise NetworkError("Falha de resolução DNS.") from None
         except (OSError, http.client.HTTPException):
-            error = NetworkError("Falha de conexão HTTPS.")
+            error = NetworkError("Falha de conexão.")
         finally:
             if conn:
                 conn.close()

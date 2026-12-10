@@ -8,6 +8,7 @@ from .collect import collect
 from .db import audit, connection, now
 from .intelligence import analyze, get_profile, rebuild
 from .network import NetworkError
+from . import jobs
 from .storage import lock
 
 LOG = logging.getLogger("wdte")
@@ -21,6 +22,8 @@ def cycle(once=False):
             if once or not last or (datetime.now(timezone.utc) - last).total_seconds() >= 60 * config["interval_minutes"]:
                 status = "OK"
                 try:
+                    jobs.register_defaults()
+                    drained = jobs.run_next(6)
                     results = collect()
                     for _ in range(20):
                         if not analyze()["scanned"]:
@@ -32,6 +35,8 @@ def cycle(once=False):
                                               AND (t.current_count>0 OR t.previous_count>0)"""):
                             rebuild(db, row[0], profile)
                     if any(row["status"] in {"BLOCKED", "DEGRADED"} for row in results):
+                        status = "DEGRADED"
+                    if any(item["status"] == "FAILED" for item in drained):
                         status = "DEGRADED"
                 except Exception:
                     LOG.exception("worker.collection_failed")
