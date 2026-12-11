@@ -18,7 +18,7 @@ Nenhuma dependência Python — o backend usa só biblioteca padrão.
 | `wdte init` | cria e migra o banco |
 | `wdte --version` | informa a versão instalada |
 | `wdte status` | resume banco, dados, worker e fila |
-| `wdte network` | sonda HTTPS e informa erros de DNS, HTTP e cotas |
+| `wdte network` | sonda HTTPS e informa erros de DNS, HTTP e cotas com o modo de autenticação do GitHub |
 | `wdte homologate [--live]` | verifica o banco em cópia isolada e pode tentar coleta |
 | `wdte doctor` | diagnóstico de banco, dashboard e conectores |
 | `wdte collect [--source X]` | executa coletores autorizados |

@@ -25,7 +25,7 @@ The browser test starts a loopback server on an ephemeral port and uses a dispos
 
 | Check | Result |
 | --- | --- |
-| Python 3.14.10, unittest | 71 passed |
+| Python 3.14.10, unittest | 72 passed |
 | Frontend type check and production build | Passed |
 | Dashboard DOM integration, React with API dispatcher and SQLite | Passed |
 | Playwright browser flow | Blocked by the local sandbox refusing the Python loopback server |

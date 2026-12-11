@@ -19,6 +19,7 @@ from wdte.api import Handler, HTTPError, dispatch
 from wdte.collect import collect_one, import_records, parse_import
 from wdte.db import connection, db_path, init, now
 from wdte.demo import seed
+from wdte.diagnostics import connectivity
 from wdte.intelligence import analyze, priority
 from wdte.network import MAX_RESPONSE, NetworkError, get_json, http_error, public_peer, request
 from wdte.storage import copy_database, verify
@@ -330,6 +331,22 @@ class WDTECase(unittest.TestCase):
             self.assertEqual(collect_one("github")["http_status"], 403)
             self.assertEqual(collect_one("github")["retry_at"], reset)
             self.assertEqual(network.call_count, 1)
+
+    def test_connectivity_uses_the_github_token_only_for_github(self):
+        quota = {"limit": 30, "remaining": 28, "reset": 1797000000}
+        responses = [{"resources": {"core": quota, "search": quota}}, [1], {"items": [{}]}]
+        token = "fixture-github-token"
+        with patch.dict(os.environ, {"GITHUB_TOKEN": token}), \
+                patch("wdte.diagnostics.get_json", side_effect=responses) as fetch:
+            report = connectivity()
+        self.assertEqual(report["github"]["status"], "PASS")
+        self.assertEqual(report["github"]["auth"], "token")
+        self.assertEqual(report["github"]["quota"]["search"], quota)
+        self.assertNotIn(token, json.dumps(report))
+        github, hackernews, stackoverflow = fetch.call_args_list
+        self.assertEqual(github.kwargs["headers"]["Authorization"], f"Bearer {token}")
+        self.assertIsNone(hackernews.kwargs["headers"])
+        self.assertIsNone(stackoverflow.kwargs["headers"])
 
     def test_conditional_json_reuses_only_a_server_confirmed_payload(self):
         url = "https://api.github.com/repos/example/cache-fixture/issues"

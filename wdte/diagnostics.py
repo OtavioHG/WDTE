@@ -10,6 +10,7 @@ from contextlib import closing
 from itertools import zip_longest
 from pathlib import Path
 
+from .collect import github_headers
 from .db import db_path
 from .network import NetworkError, get_json
 from .storage import verify
@@ -29,8 +30,9 @@ def connectivity():
     results = {}
     for source, endpoint in endpoints.items():
         start = time.monotonic()
+        headers = github_headers() if source == "github" else None
         try:
-            data = get_json(endpoint, retries=0, timeout=5)
+            data = get_json(endpoint, headers=headers, retries=0, timeout=5)
             if source == "github":
                 quotas = data["resources"]
                 detail = {"quota": {name: {key: quotas[name][key] for key in ("limit", "remaining", "reset")}
@@ -51,6 +53,8 @@ def connectivity():
                       "reason": exc.reason, "retry_at": exc.retry_at, "message": str(exc)}
         except (ValueError, KeyError, TypeError, AttributeError):
             result = {"status": "FAIL", "message": "Resposta incompatível com o contrato da API."}
+        if headers is not None:
+            result["auth"] = "token" if "Authorization" in headers else "anonymous"
         results[source] = {**result, "endpoint": endpoint, "latency_ms": round((time.monotonic() - start) * 1000)}
     return results
 
