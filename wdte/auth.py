@@ -56,4 +56,4 @@ def verify(header: str | None) -> bool:
         return False
     if not expected:
         return False
-    return hmac.compare_digest(value.strip(), expected)
+    return hmac.compare_digest(value.strip().encode(), expected.encode())

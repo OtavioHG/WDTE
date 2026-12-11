@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -19,7 +20,7 @@ from wdte.collect import collect_one, import_records, parse_import
 from wdte.db import connection, db_path, init, now
 from wdte.demo import seed
 from wdte.intelligence import analyze, priority
-from wdte.network import MAX_RESPONSE, NetworkError, public_peer, request
+from wdte.network import MAX_RESPONSE, NetworkError, get_json, http_error, public_peer, request
 from wdte.storage import copy_database, verify
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,7 +65,10 @@ class WDTECase(unittest.TestCase):
         for name in list(os.environ):
             if name.startswith("WDTE_") and name != "WDTE_DB":
                 os.environ.pop(name)
-        os.environ.pop("AI_API_KEY", None)
+        for name in ("AI_API_KEY", "NEXUS_BASE_URL", "NEXUS_MODEL", "NEXUS_API_KEY", "GITHUB_TOKEN",
+                     "REDDIT_ACCESS_TOKEN", "PRODUCT_HUNT_TOKEN", "STACKEXCHANGE_KEY", "TRUSTPILOT_API_KEY",
+                     "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):
+            os.environ.pop(name, None)
         init()
 
     def opportunity(self):
@@ -73,11 +77,11 @@ class WDTECase(unittest.TestCase):
         return service.query_page("opportunities")["items"][0]
 
     # --- schema and lifecycle ---------------------------------------------
-    def test_schema_reaches_version_5_and_init_is_idempotent(self):
+    def test_schema_reaches_version_8_and_init_is_idempotent(self):
         init()
         init()
         with connection() as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 5)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 8)
             names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         for table in ("task_queue", "ai_cache", "ai_usage", "ai_state", "assessments"):
             self.assertIn(table, names)
@@ -90,9 +94,21 @@ class WDTECase(unittest.TestCase):
         with patch.dict(os.environ, {"WDTE_DB": str(path)}):
             init()
             with connection() as db:
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 5)
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 8)
                 self.assertEqual(db.execute("SELECT label FROM sources WHERE id='local'").fetchone()[0],
                                  "Legado")
+
+    def test_migration_corrects_old_trustpilot_kind_without_overwriting_feed(self):
+        for kind, config, expected in (("manual", "{}", "trustpilot"),
+                                       ("feed", '{"url":"https://example.org/feed"}', "feed")):
+            with self.subTest(kind=kind):
+                with connection(write=True) as db:
+                    db.execute("PRAGMA user_version=7")
+                    db.execute("UPDATE sources SET kind=?,config=? WHERE id='trustpilot'", (kind, config))
+                init()
+                with connection() as db:
+                    saved = db.execute("SELECT kind,config FROM sources WHERE id='trustpilot'").fetchone()
+                    self.assertEqual(tuple(saved), (expected, config))
 
     # --- scoring 2.0 ------------------------------------------------------
     def test_score_caps_sum_to_one_hundred_and_are_reachable(self):
@@ -127,6 +143,10 @@ class WDTECase(unittest.TestCase):
         reviewed = service.assess(item["id"], {"criterion": "mercado", "points": 7,
                                                "reason": "Demanda observada",
                                                "url": "https://example.org/"})
+        self.assertEqual(reviewed["provisional"], 1)
+        reviewed = service.assess(item["id"], {"criterion": "recorrencia", "points": 3,
+                                               "reason": "Relatos verificados de equipes independentes",
+                                               "url": "https://example.org/entrevistas"})
         self.assertEqual(reviewed["provisional"], 0)
         self.assertIsNotNone(reviewed["validated_at"])
         self.assertIn("Planilha de comparação", service.export_plan(item["id"]))
@@ -265,6 +285,118 @@ class WDTECase(unittest.TestCase):
             self.assertEqual(collect_one("hackernews")["fetched"], 0)
             self.assertEqual(remote.call_count, 3)
 
+    def test_hackernews_commits_partial_page_and_resumes_at_failed_item(self):
+        first = {"type": "story", **record("1"), "text": record("1")["body"]}
+        next_story = {"type": "story", **record("2", title="Outro problema"), "text": "Outro relato"}
+        with patch("wdte.collect.get_json", side_effect=[
+                [1, 2], first, NetworkError("DNS", "UNAVAILABLE"), [1, 2], next_story]):
+            partial = collect_one("hackernews")
+            resumed = collect_one("hackernews")
+        self.assertEqual((partial["status"], partial["inserted"]), ("DEGRADED", 1))
+        self.assertEqual((resumed["status"], resumed["inserted"]), ("LIVE", 1))
+
+    def test_pipeline_deduplicates_across_connectors_without_merging_mock(self):
+        doc = record("a", title="Conciliação de faturas sem planilhas")
+        hn_item = {"type": "story", "title": doc["title"], "text": doc["body"], "time": 1760000000}
+        issue = {"id": 2, "html_url": "https://github.com/example/demo/issues/2",
+                 "title": doc["title"], "body": doc["body"], "reactions": {"total_count": 4}}
+        import_records([doc], source="demo", mock=True)
+        with patch("wdte.collect.get_json", side_effect=[[1], hn_item, {"items": [issue]}]):
+            self.assertEqual(collect_one("hackernews")["inserted"], 1)
+            self.assertEqual(collect_one("github")["duplicates"], 1)
+        self.assertEqual(analyze()["scanned"], 2)
+        self.assertEqual(analyze()["scanned"], 0)
+        item, = service.query_page("opportunities", origin="LIVE")["items"]
+        self.assertEqual(item["provisional"], 1)
+        evidence, = service.opportunity(item["id"])["evidence"]
+        self.assertEqual(evidence["url"], "https://news.ycombinator.com/item?id=1")
+        self.assertEqual(service.query_page("opportunities", origin="MOCK")["total"], 1)
+
+    def test_github_distinguishes_403_and_persists_retry_after(self):
+        def response(code, headers, body=b""):
+            return SimpleNamespace(status=code, getheader=headers.get, read=lambda _: body)
+
+        self.assertEqual(http_error(response(403, {})).status, "BLOCKED")
+        self.assertEqual(http_error(response(401, {})).status, "AUTH_REQUIRED")
+        reset = int(time.time()) + 900
+        primary = http_error(response(403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(reset)}))
+        self.assertEqual(primary.status, "RATE_LIMITED")
+        self.assertEqual(primary.retry_at, reset)
+        secondary = http_error(response(403, {}, b"secondary rate limit"))
+        self.assertEqual(secondary.status, "RATE_LIMITED")
+        limited = http_error(response(429, {"Retry-After": "15"}))
+        self.assertGreater(limited.retry_at, time.time())
+        with patch("wdte.collect.get_json", side_effect=primary) as network:
+            self.assertEqual(collect_one("github")["http_status"], 403)
+            self.assertEqual(collect_one("github")["retry_at"], reset)
+            self.assertEqual(network.call_count, 1)
+
+    def test_conditional_json_reuses_only_a_server_confirmed_payload(self):
+        url = "https://api.github.com/repos/example/cache-fixture/issues"
+        with patch("wdte.network.request", side_effect=[
+                (200, {"etag": '"v1"'}, b'{"fixture":1}'), (304, {}, b"")]) as transport:
+            for _ in range(2):
+                self.assertEqual(get_json(url, conditional=True), {"fixture": 1})
+            self.assertEqual(transport.call_args.kwargs["headers"]["If-None-Match"], '"v1"')
+
+    def test_queue_recovers_killed_consumer_with_persisted_backoff(self):
+        task = jobs.enqueue("analyze")
+        child_code = """
+from wdte import jobs
+import time
+@jobs.handler("analyze")
+def wait(_):
+    print("claimed", flush=True)
+    time.sleep(30)
+jobs.run_next(1)
+"""
+        with subprocess.Popen([sys.executable, "-c", child_code], cwd=ROOT,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
+            from select import select
+            try:
+                self.assertTrue(select([child.stdout], [], [], 5)[0])
+                self.assertEqual(child.stdout.readline().strip(), "claimed")
+                self.assertEqual(jobs.run_next(1), [])
+                self.assertEqual(jobs.enqueue("analyze"), task)
+            finally:
+                child.kill()
+                child.wait(timeout=5)
+        self.assertEqual(jobs.run_next(1), [])
+        recovered, = jobs.list_tasks()
+        self.assertEqual((recovered["status"], recovered["attempts"]), ("PENDING", 1))
+        self.assertIsNotNone(recovered["available_at"])
+        with connection(write=True) as db:
+            db.execute("UPDATE task_queue SET available_at=? WHERE id=?", ("2000-01-01T00:00:00+00:00", task))
+        jobs.register_defaults()
+        self.assertEqual(jobs.run_next(1)[0]["status"], "DONE")
+        self.assertEqual(jobs.list_tasks()[0]["attempts"], 2)
+
+    def test_queue_retries_unavailable_collection_and_honors_pause(self):
+        jobs.register_defaults()
+        key = jobs.enqueue("collect", {"source": "github"})
+        service.settings({"worker_paused": True})
+        self.assertEqual(jobs.run_next(1, respect_pause=True), [])
+        service.settings({"worker_paused": False})
+        reset = time.time() + 120
+        with patch("wdte.collect.get_json", side_effect=NetworkError(
+                "Limite", "RATE_LIMITED", http_status=429, retry_at=reset)) as fetch:
+            item, = jobs.run_next(1, respect_pause=True)
+            self.assertEqual((item["id"], item["status"]), (key, "PENDING"))
+            self.assertEqual(jobs.run_next(1), [])
+            self.assertEqual(fetch.call_count, 1)
+
+    def test_nexus_probe_checks_shape_and_records_real_response_usage(self):
+        models = {"data": [{"id": "nexus-local"}]}
+        chat = {"choices": [{"message": {"content": '{"probe":"wdte"}'}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 6}, "model": "local/fixture"}
+        with patch.dict(os.environ, {"NEXUS_API_KEY": "fixture"}), \
+                patch("wdte.ai.get_json", side_effect=[models, chat]) as exchange:
+            result = ai.Client(discover_local=True).diagnostic(infer=True)
+        self.assertEqual(result["inference"]["status"], "PASS")
+        self.assertEqual(result["inference"]["usage"]["completion_tokens"], 6)
+        self.assertEqual(exchange.call_args.kwargs["headers"]["Authorization"], "Bearer fixture")
+        self.assertNotIn("Bearer", json.dumps(result))
+
     def test_github_search_mode_targets_labels_and_reactions(self):
         service.configure_source("github", {"query": "feature request", "labels": ["enhancement"],
                                             "min_reactions": "10", "repos": ["a/b"]})
@@ -289,9 +421,9 @@ class WDTECase(unittest.TestCase):
         from wdte.collect import trustpilot
         with self.assertRaises(NetworkError):
             trustpilot({"business_unit_id": "abc123def456"}, {})
-        self.assertEqual(collect_one("trustpilot")["status"], "NOT_CONFIGURED")
+        self.assertEqual(collect_one("trustpilot")["status"], "AUTH_REQUIRED")
         service.configure_source("trustpilot", {"business_unit_id": "abc123def456"})
-        self.assertEqual(collect_one("trustpilot")["status"], "NOT_CONFIGURED")
+        self.assertEqual(collect_one("trustpilot")["status"], "AUTH_REQUIRED")
         payload = {"reviews": [{"id": "r1", "title": "Terrible",
                                 "text": "It keeps failing every week.",
                                 "createdAt": "2026-12-01T00:00:00Z"}]}
@@ -349,11 +481,13 @@ class WDTECase(unittest.TestCase):
         env = {"WDTE_AI_BASE_URL": "http://127.0.0.1:9/v1", "WDTE_AI_MODEL": "fixture"}
         response = {"choices": [{"message": {
             "content": json.dumps({"is_problem": True, "excerpt": "x"})}}],
+            "model": "provider/fixture:free",
             "usage": {"prompt_tokens": 11, "completion_tokens": 7}}
         with patch.dict(os.environ, env), patch("wdte.ai.get_json", return_value=response) as fetch:
             client = ai.Client()
             self.assertTrue(client.chat_json("s", "u", ["is_problem", "excerpt"])["is_problem"])
             client.chat_json("s", "u", ["is_problem", "excerpt"])
+            self.assertEqual(client.last_model, "provider/fixture:free")
             self.assertEqual(fetch.call_count, 1, "segunda chamada deve vir do cache")
         usage = ai.usage_summary()
         self.assertGreaterEqual(usage["calls"], 2)
@@ -410,8 +544,23 @@ class WDTECase(unittest.TestCase):
         import_records([record("q", "Conciliação", rich)])
         with patch.object(analyzer.client, "chat_json",
                           side_effect=ai.ProviderUnavailable("down")):
-            analyze(analyzer)  # must not raise: the queue is preserved instead
-        self.assertEqual(service.overview()["pending"], 1, "documento deve voltar para a fila")
+            self.assertEqual(analyze(analyzer)["scanned"], 1)
+        self.assertEqual(service.overview()["pending"], 0)
+
+    def test_pending_task_is_coalesced_and_cancelled(self):
+        task = jobs.enqueue("analyze", {"batches": 2})
+        self.assertEqual(jobs.enqueue("analyze", {"batches": 2}), task)
+        self.assertEqual(dispatch("POST", f"/api/jobs/{task}/cancel"), {"cancelled": True})
+        self.assertEqual(jobs.run_next(), [])
+        self.assertEqual(jobs.list_tasks()[0]["status"], "CANCELLED")
+
+    def test_score_weights_rebuild_existing_opportunities(self):
+        key = self.opportunity()["id"]
+        weights = {name: 100 if name == "competicao" else 0 for name in scoring.WEIGHTS}
+        service.settings({"score_weights": weights})
+        result = service.opportunity(key)
+        self.assertEqual(result["score"], 0)
+        self.assertIsNone(result["detail"]["scores"]["competition"])
 
     # --- service and api --------------------------------------------------
     def test_profile_favorite_project_competitor_and_reports(self):
@@ -521,6 +670,13 @@ class WDTECase(unittest.TestCase):
             self.assertFalse(telegram.notify_once("b", "y"))
         statuses = {d["event_key"]: d["status"] for d in telegram.deliveries()}
         self.assertEqual(statuses["b"], "THROTTLED")
+
+    def test_telegram_does_not_resend_when_receipt_is_uncertain(self):
+        with patch("wdte.telegram.send", side_effect=NetworkError("Leitura interrompida.")) as send:
+            self.assertFalse(telegram.notify_once("test", "Teste"))
+            self.assertFalse(telegram.notify_once("test", "Teste"))
+            send.assert_called_once()
+        self.assertEqual(telegram.deliveries()[0]["status"], "UNCERTAIN")
 
     def test_worker_cycle_updates_state_and_drains_queue(self):
         from wdte.worker import cycle

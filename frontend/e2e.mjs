@@ -41,7 +41,7 @@ try {
   await mkdir(images, { recursive: true })
   await page.screenshot({ path: join(images, 'visao-geral.png'), fullPage: true })
   await page.getByRole('button', { name: /Busca global/ }).click()
-  await page.getByRole('textbox', { name: 'Consulta global' }).fill('Hacker News')
+  await page.getByRole('textbox', { name: 'Consulta global' }).fill('Hacker News alternative')
   await page.getByRole('button', { name: /Hacker News alternative/ }).first().click()
   await page.getByRole('heading', { name: /Hacker News alternative/ }).waitFor()
   await page.getByRole('button', { name: 'Favoritar', exact: true }).click()

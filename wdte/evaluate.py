@@ -36,7 +36,8 @@ MIN_PRECISION = 0.45
 
 def load(split=None, path=None):
     source = Path(path) if path else CORPUS
-    rows = [json.loads(line) for line in source.open(encoding="utf-8")]
+    with source.open(encoding="utf-8") as file:
+        rows = [json.loads(line) for line in file]
     if split:
         rows = [r for r in rows if r["split"] == split]
     return rows

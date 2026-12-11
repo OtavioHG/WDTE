@@ -89,7 +89,7 @@ def recurrence_points(current, previous):
     return max(0, min(5, current - previous))
 
 
-def compute(metrics, fit, reviewed, *, hours):
+def compute(metrics, fit, reviewed, *, hours, weights=None):
     """Return (breakdown, score, potential, provisional).
 
     metrics keys: n, intensity, pay, sources, languages, dated, urls, current, previous
@@ -99,7 +99,7 @@ def compute(metrics, fit, reviewed, *, hours):
         "intensidade": (intensity_points(metrics["intensity"]),
                         f"Intensidade média {metrics['intensity']:.1f}/3 nos relatos"),
         "frequencia": (frequency_points(metrics["n"]),
-                       f"{metrics['n']} documento(s) independente(s) após deduplicação"),
+                       f"{metrics['n']} relato(s) distintos após deduplicação; autores não verificados"),
         "pagamento": (payment_points(metrics["pay"], metrics["n"]),
                       f"{metrics['pay']} relato(s) com disposição explícita de pagar"),
         "evidencias": (evidence_points(n=metrics["n"], sources=metrics["sources"],
@@ -120,18 +120,22 @@ def compute(metrics, fit, reviewed, *, hours):
         reasons["recorrencia"] = (recurrence_points(metrics["current"], metrics["previous"]),
                                   f"{metrics['current']} no período atual; {metrics['previous']} no anterior")
 
-    score = sum(points for points, _ in reasons.values())
+    weights = WEIGHTS if weights is None else weights
+    contributions = {name: points * weights[name] / WEIGHTS[name] for name, (points, _) in reasons.items()}
+    score = sum(contributions.values())
     # Headroom a human review could still unlock, so an unlit criterion is visible.
     potential = score
     for criterion in ("competicao", "mercado"):
         if criterion not in reviewed:
-            potential += WEIGHTS[criterion] - reasons[criterion][0]
-    provisional = not ("competicao" in reviewed and "mercado" in reviewed)
+            potential += weights[criterion] - contributions[criterion]
+    provisional = not ({"competicao", "mercado", "recorrencia"} <= reviewed.keys()
+                       and reviewed["recorrencia"]["points"] > 0)
 
-    breakdown = {name: {"points": points, "max": WEIGHTS[name], "reason": reason,
+    breakdown = {name: {"points": round(contributions[name], 2), "max": weights[name], "reason": reason,
+                        "base_points": points, "base_max": WEIGHTS[name],
                         **({"url": reviewed[name]["url"]} if name in reviewed else {})}
                  for name, (points, reason) in reasons.items()}
-    return breakdown, min(100, score), min(100, potential), provisional
+    return breakdown, min(100, round(score)), min(100, round(potential)), provisional
 
 
 def confidence(metrics, origin):

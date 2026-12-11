@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import auth, competitive, jobs, service
+from . import __version__, auth, competitive, jobs, service
 from .ai import usage_summary
 from .collect import MAX_IMPORT, collect, import_records, parse_import
 from .db import dump
@@ -17,7 +17,7 @@ from . import telegram
 STATIC = Path(__file__).with_name("static")
 COLLECT_SLOT = threading.Lock()
 MAX_BODY = MAX_IMPORT + 8192
-API_VERSION = "3.0.0"
+API_VERSION = __version__
 LOG = logging.getLogger("wdte")
 
 
@@ -48,6 +48,10 @@ def dispatch(method, url, body=b""):
         if path == "/api/health":
             service.settings()
             return {"status": "ok", "version": API_VERSION}
+        if path == "/api/diagnostics":
+            from .diagnostics import database_integrity
+            return {"integrity": database_integrity(), "dashboard_built": (STATIC / "index.html").is_file(),
+                    "version": API_VERSION}
         if path == "/api/overview":
             return service.overview()
         if path == "/api/sources":
@@ -60,7 +64,7 @@ def dispatch(method, url, body=b""):
             return usage_summary(int(param("days", 1)))
         if path == "/api/ai/health":
             from .ai import Client
-            return Client().health() if Client().base else {"configured": False}
+            return Client().health()
         if path == "/api/jobs":
             return {"pending": jobs.pending_count(), "items": jobs.list_tasks(int(param("limit", 50)))}
         if path == "/api/deliveries":
@@ -76,7 +80,7 @@ def dispatch(method, url, body=b""):
             q = param("q")
             if len(q.strip()) < 2:
                 return {"opportunities": [], "problems": []}
-            return {kind: service.query_page(kind, q=q, size=8)["items"]
+            return {kind: service.query_page(kind, q=q, size=8, origin="REAL")["items"]
                     for kind in ("opportunities", "problems")}
         if path.startswith("/api/") and path[5:] in names:
             return service.query_page(path[5:], q=param("q"), origin=param("origin"), page=int(param("page", 1)),
@@ -121,6 +125,11 @@ def dispatch(method, url, body=b""):
             return {"queued": jobs.enqueue("analyze", {}), "kind": "analyze"}
         if path == "/api/queue/drain" and method == "POST":
             return {"processed": jobs.run_next(int(data.get("limit", 4)))}
+        match = re.fullmatch(r"/api/jobs/(\d+)/cancel", path)
+        if match and method == "POST":
+            if not jobs.cancel(int(match[1])):
+                raise HTTPError(409, "Somente tarefas pendentes podem ser canceladas.")
+            return {"cancelled": True}
         if path == "/api/reports" and method == "POST":
             return service.report(data.get("period", "weekly"))
         match = re.fullmatch(r"/api/opportunities/(\d+)/(favorite|selected|competitors|assessments)", path)

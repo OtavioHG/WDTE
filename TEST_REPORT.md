@@ -132,3 +132,23 @@ cd frontend && npx tsc --noEmit && npm run build && node e2e.mjs
 scripts/wdte eval --split eval
 PYTHONPATH=. python scripts/benchmark.py --documents 1000
 ```
+
+## Radar Supremo · execução atual
+
+| Resultado | Evidência |
+|---|---|
+| PASS | 58 testes Python no baseline, 61 testes finais cobrindo unitários, integração local, fixtures, mocks e regressões |
+| PASS | Build TypeScript/Vite e validação do handler HTTP em memória |
+| PASS | Instalação isolada com bundle pré-compilado, CLI, restauração, migração e verificação de integridade em SQLite isolado |
+| PASS | Worker em processo separado, heartbeat, exclusão, encerramento, retomada de fila e deduplicação |
+| PASS | 3 consultas externas GitHub via aplicativo, 31 documentos reais importados, reimportação com 31 duplicatas, relatório e 9 fichas disponíveis no roteador da API |
+| BLOCKED | 4 adaptadores elegíveis falharam em DNS; Telegram real sem credenciais; NEXUS sem configuração |
+| BLOCKED | Socket do servidor proibido. Playwright local: Chromium presente falhou no ambiente com EPERM de socket. Playwright integrado: Chrome ausente |
+| SKIPPED | Cancelamento durante coleta e recuperação sob carga, integração real com fontes restritas |
+| WARNING | A amostra segue enviesada para bugs técnicos. As hipóteses não validam demanda de mercado |
+
+[Log Python](docs/evidence/radar-supremo/tests.log) · [Build](docs/evidence/radar-supremo/frontend-build.log) · [Integração isolada](docs/evidence/radar-supremo/runtime.json). Os testes acima não usam o banco de produção para escrita.
+
+A [verificação alternativa do DOM](docs/evidence/radar-supremo/dom.log) passou com o bundle final. Ela executa React em JSDOM e usa o roteador Python e um arquivo SQLite reais via stdio. Layout em viewport, acessibilidade por navegador, screenshot e latência HTTP continuam sem comprovação. A revisão suplementar no Hacker News importou dois trechos atuais, ambos sem sinal aceito pelo detector.
+
+[Instalação pré-compilada isolada](docs/evidence/radar-supremo/install.log) · [Liveness do worker](docs/evidence/radar-supremo/worker-liveness.json)

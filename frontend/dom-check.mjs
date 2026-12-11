@@ -29,7 +29,7 @@ try {
   const errors = []
   const consoleOutput = new VirtualConsole()
   consoleOutput.on('jsdomError', error => errors.push(error.message))
-  dom = new JSDOM(raw, { url: 'http://127.0.0.1:8765/', runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: consoleOutput })
+  dom = new JSDOM(raw, { url: 'http://127.0.0.1:8899/', runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: consoleOutput })
   const { window } = dom
   window.scrollTo = () => {}
   window.fetch = (url, options = {}) => new Promise(resolve => {
@@ -51,26 +51,59 @@ try {
   }
   const click = async (selector, text) => (await waitFor(() => find(selector, text), text)).click()
   await waitFor(() => find('span', 'API conectada'), 'conexão da API')
-  await waitFor(() => find('tbody button', 'Digital Life Concierge'), 'oportunidade com evidência importada')
+  window.location.hash = '#fontes'
+  await click('button', 'Coletar fontes configuradas')
+  await waitFor(() => find('[role=status]', 'na fila'), 'comprovante de coleta enfileirada')
+  await click('button', 'Analisar pendentes')
+  await waitFor(() => find('[role=status]', 'Tarefa #2'), 'comprovante de análise enfileirada')
+  await waitFor(() => document.querySelector('[aria-label="Configurar Stack Overflow"]'), 'configuração de fonte')
+  document.querySelector('[aria-label="Configurar Stack Overflow"]').click()
+  const input = await waitFor(() => document.querySelector('input[name=query]'), 'consulta da fonte')
+  input.value = 'attachment workflow'
+  await click('button', 'Salvar fonte')
+  await waitFor(() => find('[role=status]', 'Fonte atualizada.'), 'persistência da configuração')
   await click('button', 'Busca global')
   const search = await waitFor(() => document.querySelector('input[aria-label="Consulta global"]'), 'busca global')
-  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(search, 'Concierge')
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(search, 'Hacker News alternative')
   search.dispatchEvent(new window.Event('input', { bubbles: true }))
-  await click('.search-results button', 'Digital Life Concierge')
+  await click('.search-results button', 'Hacker News alternative')
   await click('button', 'Favoritar')
   await waitFor(() => find('button', 'Remover dos favoritos'), 'favorito persistido')
   await click('button', 'Selecionar projeto')
   await waitFor(() => find('button', 'Remover do projeto'), 'projeto persistido')
-  assert.match(find('.evidence a', 'Concierge').href, /43772295/)
+  assert.match(find('.evidence a', 'Hacker News alternative').href, /50826155/)
   document.querySelector('button[aria-label="Fechar ficha"]').click()
   window.location.hash = '#favoritos'
-  await waitFor(() => find('tbody button', 'Digital Life Concierge'), 'página de favoritos')
+  await waitFor(() => find('tbody button', 'Hacker News alternative'), 'página de favoritos')
+  window.location.hash = '#ranking'
+  await waitFor(() => find('h1', 'Ranking'), 'rota de ranking')
+  const filter = await waitFor(() => document.querySelector('select[aria-label="Origem"]'), 'filtro de ranking')
+  filter.value = 'MOCK'
+  filter.dispatchEvent(new window.Event('change', { bubbles: true }))
+  await waitFor(() => find('tbody .badge', 'Simulado'), 'ranking filtrado para demonstração')
+  window.location.hash = '#historico'
+  await waitFor(() => find('tbody .badge', 'Importado'), 'histórico de importação')
+  window.location.hash = '#configuracoes'
+  await waitFor(() => find('.status-row', 'Requer credenciais'), 'estado Telegram')
+  const paused = await waitFor(() => document.querySelector('input[name=worker_paused]'), 'pausa do worker')
+  paused.click()
+  await click('button', 'Salvar alterações')
+  await waitFor(() => find('[role=status]', 'Alterações salvas.'), 'configuração do worker salva')
+  window.location.hash = '#ia'
+  await waitFor(() => find('.status-row', 'SQLite ok'), 'diagnóstico do banco')
+  await waitFor(() => find('h2', 'Gateway de IA'), 'diagnóstico do gateway')
+  const queued = await waitFor(() => [...document.querySelectorAll('tbody tr')].find(row =>
+    row.cells[0]?.textContent === '#1' && row.querySelector('button')), 'coleta pendente')
+  queued.querySelector('button').click()
+  await waitFor(() => find('[role=status]', 'cancelada'), 'cancelamento da coleta')
+  await click('button', 'Processar fila')
+  await waitFor(() => find('tbody .badge', 'DONE'), 'fila persistida')
   window.location.hash = '#relatorios'
   await click('button', 'Gerar relatório')
   await waitFor(() => find('button', 'Exportar Markdown'), 'relatório salvo')
   assert.match(document.querySelector('pre.report').textContent, /IMPORT/)
   assert.deepEqual(errors, [])
-  console.log('PASS: bundle React + roteador real + SQLite em memória de transporte; busca, ficha, favorito, projeto e relatório.')
+  console.log('PASS: bundle React + roteador real + SQLite via stdio; fontes, fila, busca, ficha, favoritos, projetos, ranking, histórico, worker, Telegram, NEXUS, diagnóstico e relatório.')
 } finally {
   dom?.window.close()
   if (bridge?.pid && bridge.exitCode === null && bridge.signalCode === null) { bridge.stdin.end(); await once(bridge, 'exit') }

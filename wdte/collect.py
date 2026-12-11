@@ -13,7 +13,8 @@ from urllib.parse import urlencode, urljoin, urlsplit
 from xml.etree import ElementTree as ET
 
 from .db import audit, connection, dump, now
-from .network import NetworkError, get_json, request
+from .network import NetworkError, get_json, last_http_status, request
+from .storage import LockBusy, lock
 
 MAX_IMPORT = 2_000_000
 MAX_RECORDS = 5_000
@@ -98,6 +99,7 @@ class Batch:
     records: list
     cursor: dict
     message: str = ""
+    partial: bool = False
 
 
 def split_env(name):
@@ -111,7 +113,10 @@ def limit():
 
 def github_headers():
     token = os.getenv("GITHUB_TOKEN")
-    return {"Authorization": f"Bearer {token}"} if token else {}
+    headers = {"Accept": "application/vnd.github+json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
 
 
 def github_repos():
@@ -124,14 +129,28 @@ def github_repos():
 def hn(_, cursor):
     seen = set(cursor.get("seen", []))
     ids = get_json(f"{HN}/askstories.json")
+    if not isinstance(ids, list) or any(type(item) is not int for item in ids):
+        raise ValueError("Hacker News: lista de IDs inválida.")
     pending = [i for i in ids if isinstance(i, int) and i not in seen][:min(limit(), 16)]
     rows = []
+    complete = []
+    failure = None
     for item_id in pending:
-        item = get_json(f"{HN}/item/{item_id}.json")
+        try:
+            item = get_json(f"{HN}/item/{item_id}.json")
+        except NetworkError as exc:
+            failure = exc
+            break
+        complete.append(item_id)
         if item and item.get("type") == "story" and not (item.get("dead") or item.get("deleted")):
             rows.append({"id": item_id, "url": f"https://news.ycombinator.com/item?id={item_id}",
                          "title": item.get("title"), "body": item.get("text"), "published_at": item.get("time")})
-    return Batch(rows, {"seen": [i for i in ids if i in seen or i in pending][:500]})
+    if failure and not complete:
+        raise failure
+    checkpoint = {"seen": [i for i in ids if i in seen or i in complete][:500]}
+    if failure and failure.retry_at:
+        checkpoint["not_before"] = failure.retry_at
+    return Batch(rows, checkpoint, str(failure) if failure else "", partial=bool(failure))
 
 
 def github(config, cursor):
@@ -162,10 +181,12 @@ def github(config, cursor):
         per_page = min(100, limit())
         params = urlencode({"q": q, "sort": "reactions", "order": "desc",
                             "per_page": per_page, "page": page})
-        result = get_json(f"{GH}/search/issues?{params}", headers=github_headers())
-        if result.get("incomplete_results") and not result.get("items"):
-            raise NetworkError("GitHub recusou a busca.", "BLOCKED")
-        items = result.get("items", [])
+        result = get_json(f"{GH}/search/issues?{params}", headers=github_headers(), conditional=True)
+        if result.get("incomplete_results"):
+            raise NetworkError("GitHub retornou uma busca incompleta. A página será consultada novamente.")
+        items = result["items"]
+        if not isinstance(items, list):
+            raise ValueError("GitHub: lista de issues inválida.")
         for item in items:
             if "pull_request" in item:
                 continue
@@ -174,7 +195,8 @@ def github(config, cursor):
             rows.append({"id": item["id"], "url": item["html_url"], "title": item["title"],
                          "body": item.get("body"), "published_at": item.get("created_at"),
                          "html": False})
-        checkpoints["search_page"] = page + 1 if items else 1
+        total = result.get("total_count", 1000)
+        checkpoints["search_page"] = page + 1 if len(items) == per_page and page * per_page < min(total, 1000) else 1
         return Batch(rows, checkpoints)
 
     for repo in repos:
@@ -184,7 +206,9 @@ def github(config, cursor):
         page = state.get("page", 1)
         params = urlencode(dict(state="all", sort="updated", direction="asc", per_page=per_page,
                                 since=since, page=page))
-        items = get_json(f"{GH}/repos/{repo}/issues?{params}", headers=github_headers())
+        items = get_json(f"{GH}/repos/{repo}/issues?{params}", headers=github_headers(), conditional=True)
+        if not isinstance(items, list):
+            raise ValueError("GitHub: lista de issues inválida.")
         for item in items:
             if "pull_request" not in item:
                 rows.append({"id": item["id"], "url": item["html_url"], "title": item["title"],
@@ -363,7 +387,8 @@ def ready(kind, config):
     if kind == "github-discussions":
         return bool(github_repos() and os.getenv("GITHUB_TOKEN"))
     if kind == "reddit":
-        return bool(split_env("WDTE_REDDIT_SUBREDDITS") and os.getenv("REDDIT_ACCESS_TOKEN"))
+        return bool(split_env("WDTE_REDDIT_SUBREDDITS") and os.getenv("REDDIT_ACCESS_TOKEN")
+                    and os.getenv("WDTE_REDDIT_AUTHORIZED") == "1")
     if kind == "producthunt":
         return bool(os.getenv("PRODUCT_HUNT_TOKEN") and os.getenv("WDTE_PRODUCT_HUNT_AUTHORIZED") == "1")
     if kind == "feed":
@@ -373,8 +398,23 @@ def ready(kind, config):
     return kind in CONNECTORS
 
 
-def ingest(db, source, run, records, origin):
-    inserted = rejected = 0
+def unavailable_status(kind, config):
+    if kind == "mock":
+        return "MOCK"
+    credentials = {
+        "github-discussions": "GITHUB_TOKEN", "reddit": "REDDIT_ACCESS_TOKEN",
+        "producthunt": "PRODUCT_HUNT_TOKEN", "trustpilot": "TRUSTPILOT_API_KEY",
+    }
+    if kind in credentials and not os.getenv(credentials[kind]):
+        return "AUTH_REQUIRED"
+    authorization = {"reddit": "WDTE_REDDIT_AUTHORIZED", "producthunt": "WDTE_PRODUCT_HUNT_AUTHORIZED"}
+    if kind in authorization and os.getenv(authorization[kind]) != "1":
+        return "BLOCKED"
+    return "NOT_CONFIGURED"
+
+
+def ingest(db, source, run, records, origin, *, metrics=None):
+    inserted = rejected = filtered = duplicates = 0
     keywords = [] if origin != "LIVE" else [word.casefold() for word in split_env("WDTE_KEYWORDS")]
     for record in records:
         try:
@@ -386,6 +426,7 @@ def ingest(db, source, run, records, origin):
                 raise ValueError("Documento vazio.")
             combined = f"{title}\n{body}"
             if keywords and not any(word in combined.casefold() for word in keywords):
+                filtered += 1
                 continue
             digest = hashlib.sha256(" ".join(combined.casefold().split()).encode()).hexdigest()
             cursor = db.execute("""INSERT INTO raw_documents(source_id,run_id,external_id,url,title,body,published_at,
@@ -394,54 +435,97 @@ def ingest(db, source, run, records, origin):
                                 (source, run, external, url, title, body, timestamp(record.get("published_at")),
                                  now(), language(combined), digest, origin))
             inserted += cursor.rowcount
+            duplicates += 1 - cursor.rowcount
         except (ValueError, AttributeError, TypeError):
             rejected += 1
+    if metrics is not None:
+        metrics.update(rejected=rejected, filtered=filtered, duplicates=duplicates)
     return inserted, rejected
 
 
 def collect_one(source):
+    if not re.fullmatch(r"[a-z-]{2,45}", source):
+        raise ValueError("Fonte inválida.")
+    try:
+        with lock(exclusive=True, tag=f"source-{source}"):
+            return _collect_one(source)
+    except LockBusy:
+        return {"source": source, "status": "RUNNING"}
+
+
+def _collect_one(source):
     with connection(write=True) as db:
         row = db.execute("SELECT * FROM sources WHERE id=?", (source,)).fetchone()
         if not row:
             raise ValueError("Fonte desconhecida.")
         kind, config, checkpoint = row["kind"], json.loads(row["config"]), json.loads(row["checkpoint"])
         if not ready(kind, config):
-            db.execute("UPDATE sources SET status='NOT_CONFIGURED' WHERE id=? AND kind<>'mock'", (source,))
-            return {"source": source, "status": "MOCK" if kind == "mock" else "NOT_CONFIGURED"}
-        expiry = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+            status = unavailable_status(kind, config)
+            db.execute("UPDATE sources SET status=?,message='' WHERE id=?", (status, source))
+            return {"source": source, "status": status}
         db.execute("""UPDATE collection_runs SET status='DEGRADED',finished_at=?,message='Execução interrompida'
-                      WHERE source_id=? AND status='RUNNING' AND started_at<?""", (now(), source, expiry))
+                      WHERE source_id=? AND status='RUNNING'""", (now(), source))
+        cooldown = checkpoint.get("not_before", 0)
+        if kind in {"github", "github-discussions"}:
+            for saved in db.execute("SELECT checkpoint FROM sources WHERE kind IN ('github','github-discussions')"):
+                cooldown = max(cooldown, json.loads(saved[0]).get("not_before", 0))
+        if cooldown > datetime.now(timezone.utc).timestamp():
+            return {"source": source, "status": "RATE_LIMITED", "retry_at": cooldown,
+                    "message": "Aguardando o horário de retomada informado pela fonte."}
+        started = now()
         cursor = db.execute("""INSERT INTO collection_runs(source_id,started_at,status) VALUES(?,?,'RUNNING')
-                              ON CONFLICT DO NOTHING""", (source, now()))
+                              ON CONFLICT DO NOTHING""", (source, started))
         if not cursor.rowcount:
             return {"source": source, "status": "RUNNING"}
         run = cursor.lastrowid
     batch = None
     status, message = "LIVE", ""
+    http_status = None
+    retry_at = reason = None
+    marker = last_http_status.set(None)
     try:
         batch = CONNECTORS[kind](config, checkpoint)
         if not isinstance(batch.records, list):
             raise ValueError("Formato de lote inválido.")
     except NetworkError as exc:
         status, message = exc.status, str(exc)
+        http_status = exc.http_status
+        retry_at, reason = exc.retry_at, exc.reason
     except (ValueError, TypeError, KeyError, AttributeError, ET.ParseError, RecursionError):
         status, message = "DEGRADED", "Formato ou configuração de origem inválida."
+    finally:
+        http_status = http_status or last_http_status.get()
+        last_http_status.reset(marker)
     with connection(write=True) as db:
         inserted = fetched = rejected = 0
+        metrics = dict(rejected=0, filtered=0, duplicates=0)
         if batch is not None:
             fetched = len(batch.records)
-            inserted, rejected = ingest(db, source, run, batch.records, "LIVE")
+            inserted, rejected = ingest(db, source, run, batch.records, "LIVE", metrics=metrics)
             message = batch.message
+            if batch.partial:
+                status = "DEGRADED"
             if rejected:
                 status, message = "DEGRADED", f"{rejected} documento(s) inválido(s)."
             db.execute("UPDATE sources SET checkpoint=? WHERE id=? AND config=?",
                        (dump(batch.cursor), source, row["config"]))
-        db.execute("UPDATE sources SET status=?,checked_at=?,message=? WHERE id=?", (status, now(), message, source))
-        db.execute("""UPDATE collection_runs SET finished_at=?,status=?,fetched=?,inserted=?,message=? WHERE id=?""",
-                   (now(), status, fetched, inserted, message, run))
+        if retry_at:
+            checkpoint["not_before"] = retry_at
+            db.execute("UPDATE sources SET checkpoint=? WHERE id=?", (dump(checkpoint), source))
+        db.execute("UPDATE sources SET status=?,checked_at=?,message=? WHERE id=?",
+                   ("OPERATIONAL" if status == "LIVE" and fetched > rejected else
+                    row["status"] if status == "LIVE" and row["status"] in {"LIVE", "OPERATIONAL"} else
+                    "DEGRADED" if status == "LIVE" else status, now(), message, source))
+        finished = now()
+        db.execute("""UPDATE collection_runs SET finished_at=?,status=?,fetched=?,inserted=?,message=?,
+                      rejected=?,filtered=?,duplicates=?,http_status=? WHERE id=?""",
+                   (finished, status, fetched, inserted, message, rejected,
+                    metrics["filtered"], metrics["duplicates"], http_status, run))
         audit(db, "info" if status == "LIVE" else "warning", "collection", source=source, status=status,
-              fetched=fetched, inserted=inserted, message=message)
-    return {"source": source, "status": status, "fetched": fetched, "inserted": inserted, "message": message}
+              fetched=fetched, inserted=inserted, message=message, reason=reason, retry_at=retry_at)
+    return {"source": source, "status": status, "run_id": run, "started_at": started,
+            "finished_at": finished, "fetched": fetched, "inserted": inserted, **metrics,
+            "http_status": http_status, "message": message, "reason": reason, "retry_at": retry_at}
 
 
 def collect(source=None):
@@ -464,11 +548,14 @@ def import_records(records, *, source="import", mock=False):
             raise ValueError("Fonte incompatível com a origem da importação.")
         run = db.execute("INSERT INTO collection_runs(source_id,started_at,status,channel) VALUES(?,?,?,?)",
                          (source, now(), origin, "mock" if mock else "import")).lastrowid
-        inserted, rejected = ingest(db, source, run, records, origin)
-        db.execute("UPDATE collection_runs SET finished_at=?,fetched=?,inserted=?,message=? WHERE id=?",
-                   (now(), len(records), inserted, f"{rejected} rejeitado(s).", run))
+        metrics = {}
+        inserted, rejected = ingest(db, source, run, records, origin, metrics=metrics)
+        db.execute("""UPDATE collection_runs SET finished_at=?,fetched=?,inserted=?,message=?,
+                      rejected=?,filtered=?,duplicates=? WHERE id=?""",
+                   (now(), len(records), inserted, f"{rejected} rejeitado(s).", rejected,
+                    metrics["filtered"], metrics["duplicates"], run))
         audit(db, "info", "import", source=source, origin=origin, inserted=inserted, rejected=rejected)
-    return {"source": source, "origin": origin, "inserted": inserted, "rejected": rejected}
+    return {"source": source, "origin": origin, "inserted": inserted, **metrics}
 
 
 def parse_import(data, fmt):

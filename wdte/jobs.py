@@ -4,17 +4,19 @@ Collection used to run inside the request handler. Measured: 5.7 s for three
 sources against a 12 s socket timeout, so adding sources would silently break the
 dashboard. Jobs are now enqueued and drained by the worker (or by a drain call).
 
-The queue is deliberately simple: one handler per kind, one RUNNING row per kind
-(enforced by a partial unique index), stale recovery after two hours.
+One consumer owns the database queue at a time. The operating system releases
+the consumer lock on exit so the next process can recover interrupted tasks.
 """
 import json
 import logging
-import sqlite3
 from datetime import datetime, timedelta, timezone
 
 from .db import audit, connection, dump, now
+from .network import NetworkError
+from .storage import LockBusy, lock
 
-STALE_AFTER = timedelta(hours=2)
+MAX_ATTEMPTS = 3
+REPLAYABLE = {"collect", "analyze", "rebuild"}
 HANDLERS = {}
 
 
@@ -28,9 +30,15 @@ def handler(kind):
 def enqueue(kind, payload=None):
     if kind not in HANDLERS and kind not in _KNOWN:
         raise ValueError("Tipo de tarefa desconhecido.")
+    encoded = json.dumps(payload or {}, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     with connection(write=True) as db:
+        existing = db.execute("""SELECT id FROM task_queue WHERE kind=? AND payload=?
+                                 AND status IN ('PENDING','RUNNING') ORDER BY id LIMIT 1""",
+                              (kind, encoded)).fetchone()
+        if existing:
+            return existing["id"]
         key = db.execute("""INSERT INTO task_queue(kind,payload,status,created_at)
-                            VALUES(?,?,'PENDING',?)""", (kind, dump(payload or {}), now())).lastrowid
+                            VALUES(?,?,'PENDING',?)""", (kind, encoded, now())).lastrowid
         audit(db, "info", "task_enqueued", task=key, kind=kind)
     return key
 
@@ -38,46 +46,91 @@ def enqueue(kind, payload=None):
 _KNOWN = {"collect", "analyze", "rebuild", "notify"}
 
 
+def cancel(key):
+    with connection(write=True) as db:
+        changed = db.execute("""UPDATE task_queue SET status='CANCELLED',finished_at=?
+                               WHERE id=? AND status='PENDING'""", (now(), key)).rowcount
+        if changed:
+            audit(db, "info", "task_cancelled", task=key)
+        return bool(changed)
+
+
+def _after(seconds):
+    return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat()
+
+
 def _recover(db):
-    expiry = (datetime.now(timezone.utc) - STALE_AFTER).isoformat()
-    db.execute("""UPDATE task_queue SET status='FAILED', finished_at=?,
-                  error='Execução abandonada' WHERE status='RUNNING' AND started_at<?""",
-               (now(), expiry))
+    for row in db.execute("SELECT id,kind,attempts FROM task_queue WHERE status='RUNNING'").fetchall():
+        retry = row["kind"] in REPLAYABLE and row["attempts"] < MAX_ATTEMPTS
+        status = "PENDING" if retry else "FAILED"
+        db.execute("""UPDATE task_queue SET status=?,finished_at=?,available_at=?,
+                      error='Execução interrompida' WHERE id=?""",
+                   (status, None if retry else now(), _after(30) if retry else None, row["id"]))
+        audit(db, "warning", "task_recovered", task=row["id"], kind=row["kind"], status=status)
 
 
-def run_next(limit_tasks=4):
-    """Process up to `limit_tasks` pending jobs. Returns a per-task report."""
+def run_next(limit_tasks=4, *, respect_pause=False):
+    """Process ready tasks while holding the consumer lock."""
+    if not 1 <= limit_tasks <= 20:
+        raise ValueError("Limite de tarefas deve estar entre 1 e 20.")
+    try:
+        with lock(exclusive=True, tag="queue"):
+            return _run_next(limit_tasks, respect_pause)
+    except LockBusy:
+        return []
+
+
+def _run_next(limit_tasks, respect_pause):
     processed = []
     with connection(write=True) as db:
         _recover(db)
     for _ in range(limit_tasks):
         with connection(write=True) as db:
+            if respect_pause and json.loads(db.execute(
+                    "SELECT settings FROM jobs WHERE name='worker'").fetchone()[0]).get("worker_paused"):
+                break
             row = db.execute("""SELECT * FROM task_queue WHERE status='PENDING'
-                                ORDER BY id LIMIT 1""").fetchone()
+                                AND (available_at IS NULL OR available_at<=?)
+                                ORDER BY id LIMIT 1""", (now(),)).fetchone()
             if not row:
                 break
-            try:
-                db.execute("""UPDATE task_queue SET status='RUNNING',started_at=?,
-                              attempts=attempts+1 WHERE id=? AND status='PENDING'""",
-                           (now(), row["id"]))
-            except sqlite3.IntegrityError:
-                break  # another worker already took this kind
-        kind, payload = row["kind"], json.loads(row["payload"] or "{}")
+            db.execute("""UPDATE task_queue SET status='RUNNING',started_at=?,
+                          attempts=attempts+1 WHERE id=?""", (now(), row["id"]))
+        kind = row["kind"]
         function = HANDLERS.get(kind)
-        status, result, error = "DONE", "", ""
+        status, result, error = "DONE", None, ""
+        retry = False
+        retry_at = 0
         try:
             if function is None:
                 raise ValueError(f"Sem handler para {kind}.")
-            result = function(payload)
-        except Exception as exc:  # noqa: BLE001 - a failed job must not kill the queue
+            result = function(json.loads(row["payload"] or "{}"))
+            if kind == "collect":
+                failed = [run for run in result if run["status"] != "LIVE"]
+                if failed or not result:
+                    status, error = "FAILED", "Coleta incompleta. Consulte o histórico da fonte."
+                retry = any(run["status"] in {"UNAVAILABLE", "RATE_LIMITED", "RUNNING"} for run in failed)
+                retry_at = max((run.get("retry_at") or 0 for run in failed), default=0)
+        except NetworkError as exc:
+            status, error = "FAILED", str(exc)
+            retry = exc.status in {"UNAVAILABLE", "RATE_LIMITED"}
+            retry_at = exc.retry_at or 0
+        except Exception as exc:
             logging.getLogger("wdte").exception("task.failed %s", kind)
             status, error = "FAILED", str(exc)[:500]
+        scheduled = None
+        if retry and kind in REPLAYABLE and row["attempts"] + 1 < MAX_ATTEMPTS:
+            scheduled = max(_after(30 * 2 ** row["attempts"]),
+                            datetime.fromtimestamp(retry_at, timezone.utc).isoformat())
+            status = "PENDING"
         with connection(write=True) as db:
-            db.execute("""UPDATE task_queue SET status=?,finished_at=?,result=?,error=?
-                          WHERE id=?""", (status, now(), dump(result) if result else "", error, row["id"]))
-            audit(db, "info" if status == "DONE" else "warning", "task_finished",
-                  task=row["id"], kind=kind, status=status)
-        processed.append({"id": row["id"], "kind": kind, "status": status, "error": error})
+            db.execute("""UPDATE task_queue SET status=?,finished_at=?,result=?,error=?,available_at=?
+                          WHERE id=?""", (status, None if scheduled else now(),
+                                         dump(result) if result is not None else "", error, scheduled, row["id"]))
+            audit(db, "info" if status == "DONE" else "warning",
+                  "task_retry" if scheduled else "task_finished", task=row["id"], kind=kind, status=status)
+        processed.append({"id": row["id"], "kind": kind, "status": status, "error": error,
+                          "available_at": scheduled})
     return processed
 
 
@@ -89,8 +142,8 @@ def pending_count():
 def list_tasks(limit=50):
     with connection() as db:
         return [dict(r) for r in db.execute(
-            "SELECT id,kind,status,created_at,started_at,finished_at,attempts,error "
-            "FROM task_queue ORDER BY id DESC LIMIT ?", (limit,))]
+            "SELECT id,kind,status,created_at,started_at,finished_at,attempts,error,available_at "
+            "FROM task_queue ORDER BY id DESC LIMIT ?", (max(1, min(200, limit)),))]
 
 
 # Default handlers are registered by wdte.cli at import time to avoid a cycle.

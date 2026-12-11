@@ -37,7 +37,13 @@ const groups: { label: string; items: NavItem[] }[] = [
 const items = groups.flatMap(group => group.items)
 
 function current(): NavItem {
-  return items.find(item => item.id === window.location.hash.slice(1)) || items[0]
+  return items.find(item => item.id === window.location.hash.slice(1).split('/')[0]) || items[0]
+}
+
+function linkedOpportunity() {
+  const match = /^#radar\/(\d+)$/.exec(window.location.hash)
+  const id = Number(match?.[1])
+  return Number.isSafeInteger(id) && id > 0 ? id : undefined
 }
 
 function SearchModal({ close, select }: { close: () => void; select: (id: number) => void }) {
@@ -66,14 +72,14 @@ function SearchModal({ close, select }: { close: () => void; select: (id: number
 function App() {
   const [nav, setNav] = useState(current)
   const [revision, revise] = useState(0)
-  const [opportunity, select] = useState<number>()
+  const [opportunity, select] = useState<number | undefined>(linkedOpportunity)
   const [search, setSearch] = useState(false)
   const [menu, setMenu] = useState(false)
   const health = useApi<{ status: string }>('health', revision)
   const state = useApi<{ origins: { MOCK?: { documents: number }; IMPORT?: { documents: number } } }>('overview', revision)
   const refresh = () => revise(v => v + 1)
   useEffect(() => {
-    function navigate() { setNav(current()); setMenu(false); window.scrollTo(0, 0) }
+    function navigate() { setNav(current()); select(linkedOpportunity()); setMenu(false); window.scrollTo(0, 0) }
     function shortcut(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setSearch(true) }
       if (event.key === 'Escape') setMenu(false)
@@ -121,7 +127,10 @@ function App() {
       </main>
     </div>
     {search && <SearchModal close={() => setSearch(false)} select={select}/>}
-    {opportunity !== undefined && <OpportunitySheet key={opportunity} id={opportunity} close={() => select(undefined)} update={refresh}/>}
+    {opportunity !== undefined && <OpportunitySheet key={opportunity} id={opportunity} close={() => {
+      if (linkedOpportunity() !== undefined) window.history.replaceState(null, '', '#radar')
+      select(undefined)
+    }} update={refresh}/>}
   </div>
 }
 

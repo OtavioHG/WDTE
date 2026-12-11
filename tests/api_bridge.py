@@ -2,10 +2,12 @@
 import json
 import sys
 
+from wdte import jobs
 from wdte.api import HTTPError, dispatch
 from wdte.db import init
 
 init()
+jobs.register_defaults()
 for line in sys.stdin:
     request = json.loads(line)
     try:

@@ -36,6 +36,17 @@ def format_rows(rows):
     return "\n".join(f"#{row['id']} • {row['score']}/100 • {row['title'][:145]}" for row in rows) or "Sem resultados."
 
 
+def format_opportunity(item):
+    row = service.opportunity(item["id"])
+    detail = row["detail"]
+    evidence = "\n".join(entry["url"] for entry in row["evidence"][:3])
+    base = os.getenv("WDTE_DASHBOARD_URL", f"http://127.0.0.1:{os.getenv('WDTE_PORT', '8899')}")
+    title = "Hipótese de oportunidade" if row["provisional"] else "Oportunidade relevante"
+    return (f"{title}\n{format_rows([row])}\nConfiança: {row['confidence']}/100\n"
+            f"Problema: {detail['problem'][:450]}\nHipótese de solução: {detail['solution'][:300]}\n"
+            f"Evidências:\n{evidence}\nFicha: {base.rstrip('/')}/#radar/{row['id']}")
+
+
 def reply(text):
     command, _, query = text.strip().partition(" ")
     command = command.split("@")[0]
@@ -62,48 +73,48 @@ def daily_budget():
     return int(os.getenv("WDTE_TELEGRAM_DAILY_LIMIT", "24"))
 
 
-def sent_today():
-    start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
-    with connection() as db:
-        return db.execute("""SELECT count(*) FROM notifications WHERE status='SENT'
-                             AND updated_at>=?""", (start,)).fetchone()[0]
-
-
 def notify_once(key, text):
     """Deliver at most once per event_key.
 
     The row is written PENDING *before* the network call and confirmed with the
-    provider's message_id afterwards. A crash between send and confirm leaves a
-    PENDING row; the 180 s re-arm window prevents an immediate duplicate, and the
-    stored message_id is the receipt used by `verify_delivery`.
+    provider's message_id afterwards. Pending or uncertain deliveries require
+    reconciliation because the provider offers no idempotency key.
     """
     with connection(write=True) as db:
+        clock = datetime.now(timezone.utc)
         row = db.execute("SELECT status,updated_at,message FROM notifications WHERE event_key=?",
                          (key,)).fetchone()
-        if row and row["status"] == "SENT":
+        if row and row["status"] in {"SENT", "PENDING", "UNCERTAIN", "FAILED"}:
             return False
-        if row and row["status"] == "PENDING" and \
-                (datetime.now(timezone.utc) - datetime.fromisoformat(row["updated_at"])).total_seconds() < 180:
+        if row and (clock - datetime.fromisoformat(row["updated_at"])).total_seconds() < 60:
+            return False
+        start = clock.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        reserved = db.execute("""SELECT count(*) FROM notifications WHERE status IN ('SENT','PENDING','UNCERTAIN')
+                                 AND updated_at>=?""", (start,)).fetchone()[0]
+        if reserved >= daily_budget():
+            db.execute("""INSERT INTO notifications VALUES(?,'THROTTLED',?,'Limite diário')
+                          ON CONFLICT(event_key) DO UPDATE SET updated_at=excluded.updated_at""", (key, now()))
+            audit(db, "warning", "telegram_throttled", key=key)
             return False
         db.execute("""INSERT INTO notifications VALUES(?,'PENDING',?,'')
                       ON CONFLICT(event_key) DO UPDATE SET status='PENDING',
                       updated_at=excluded.updated_at,message=''""", (key, now()))
-    if sent_today() >= daily_budget():
-        with connection(write=True) as db:
-            db.execute("UPDATE notifications SET status='THROTTLED',updated_at=? WHERE event_key=?",
-                       (now(), key))
-            audit(db, "warning", "telegram_throttled", key=key)
-        return False
     status, message = "SENT", ""
     try:
         result = send(text)
-        message = f"message_id={result.get('message_id')}" if isinstance(result, dict) else ""
+        if isinstance(result, dict) and type(result.get("message_id")) is int:
+            message = f"message_id={result['message_id']}"
+        else:
+            status, message = "UNCERTAIN", "Resposta sem recibo de entrega."
     except NetworkError as exc:
-        status, message = "FAILED", str(exc)
+        # Telegram's retry_after is not available in the bounded error response.
+        # Keep the event for reconciliation instead of overriding its cooldown.
+        status = "UNCERTAIN" if exc.http_status is None or exc.http_status >= 500 else "FAILED"
+        message = str(exc)
     with connection(write=True) as db:
         db.execute("UPDATE notifications SET status=?,updated_at=?,message=? WHERE event_key=?",
                    (status, now(), message, key))
-        if status == "FAILED":
+        if status != "SENT":
             audit(db, "warning", "telegram_delivery", status=status, message=message)
     return status == "SENT"
 
@@ -112,7 +123,7 @@ def deliveries(limit=50):
     with connection() as db:
         return [dict(r) for r in db.execute(
             "SELECT event_key,status,updated_at,message FROM notifications "
-            "ORDER BY updated_at DESC LIMIT ?", (limit,))]
+            "ORDER BY updated_at DESC LIMIT ?", (max(1, min(200, limit)),))]
 
 
 def poll():
@@ -137,7 +148,9 @@ def events(config):
     minimum = config["min_score"]
     opportunities = service.query_page("opportunities", origin="LIVE", size=20, days=2, minimum=minimum)["items"]
     for item in opportunities:
-        notify_once(f"opportunity:{item['id']}", "Oportunidade relevante\n" + format_rows([item]))
+        if item["detail"].get("evidence_kinds") == ["technical_issue"]:
+            continue
+        notify_once(f"opportunity:{item['id']}", format_opportunity(item))
     trends = service.query_page("trends", origin="LIVE", size=10)["items"]
     for item in trends:
         if item["current_count"] >= 3 and item["current_count"] >= 2 * max(1, item["previous_count"]):

@@ -5,9 +5,13 @@ import tempfile
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from .db import db_path
+from .db import SCHEMA_VERSION, db_path
 
 REQUIRED = {"sources", "raw_documents", "opportunities", "audit_logs", "user_profiles"}
+
+
+class LockBusy(ValueError):
+    pass
 
 
 @contextmanager
@@ -19,7 +23,7 @@ def lock(*, exclusive=False, tag="access"):
         try:
             fcntl.flock(file, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise ValueError("Banco em uso por outro processo WDTE. Encerre o dashboard/worker e tente novamente.") from None
+            raise LockBusy(f"Operação WDTE já em andamento ({tag}).") from None
         yield
 
 
@@ -32,7 +36,7 @@ def verify(path):
         if db.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("Back-up contém referências inválidas.")
         names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if db.execute("PRAGMA user_version").fetchone()[0] not in (1, 2, 3, 4, 5) or not REQUIRED <= names:
+        if db.execute("PRAGMA user_version").fetchone()[0] not in range(1, SCHEMA_VERSION + 1) or not REQUIRED <= names:
             raise ValueError("Banco WDTE incompatível.")
 
 

@@ -8,6 +8,9 @@ version = "3.0.0"
 description = "Inteligência de oportunidades com evidências rastreáveis"
 requires-python = ">=3.11"
 
+[project.optional-dependencies]
+dev = ["pytest>=8.4.2,<10"]
+
 [project.scripts]
 wdte = "wdte.cli:main"
 

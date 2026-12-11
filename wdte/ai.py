@@ -10,8 +10,10 @@ ProviderUnavailable and the caller falls back to the local engine.
 import hashlib
 import json
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 from .db import connection, dump, now
 from .network import NetworkError, get_json
@@ -54,10 +56,13 @@ def _base_url():
 
 
 class Client:
-    def __init__(self):
-        self.base = _base_url()
-        self.model = _env("NEXUS_MODEL", "WDTE_AI_MODEL")
-        self.key = _env("NEXUS_API_KEY", "AI_API_KEY")
+    def __init__(self, *, discover_local=False):
+        self.base = _base_url() or ("http://127.0.0.1:8787/v1" if discover_local else "")
+        self.model = _env("NEXUS_MODEL", "WDTE_AI_MODEL") or ("nexus-local" if discover_local else "")
+        self.last_model = None
+        self.last_usage = None
+        has_nexus_base = bool(_env("NEXUS_BASE_URL")) or (discover_local and not _base_url())
+        self.key = _env("NEXUS_API_KEY") if has_nexus_base else _env("AI_API_KEY")
         self.remote_allowed = os.getenv("WDTE_AI_REMOTE_ALLOWED") == "1"
         self.timeout = int(os.getenv("WDTE_AI_TIMEOUT", DEFAULT_TIMEOUT) or DEFAULT_TIMEOUT)
         self.max_tokens = int(os.getenv("WDTE_AI_MAX_TOKENS", DEFAULT_MAX_TOKENS) or DEFAULT_MAX_TOKENS)
@@ -72,6 +77,11 @@ class Client:
             return "disabled"
         if not self.base or not self.model:
             raise ValueError("Informe WDTE_AI_BASE_URL e WDTE_AI_MODEL juntos.")
+        parsed = urlsplit(self.base)
+        if parsed.username is not None or parsed.password is not None or parsed.query or parsed.fragment:
+            raise ValueError("URL do gateway deve estar sem credencial, consulta ou fragmento.")
+        if not 1 <= self.timeout <= 120:
+            raise ValueError("WDTE_AI_TIMEOUT deve estar entre 1 e 120 segundos.")
         if not self.local and not self.remote_allowed:
             raise ValueError("Provedor externo exige WDTE_AI_REMOTE_ALLOWED=1.")
         return "ready"
@@ -117,22 +127,29 @@ class Client:
         if self.key:
             headers["Authorization"] = "Bearer " + self.key
         last = None
+        deadline = time.monotonic() + self.timeout
         for attempt in range(3):
             try:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
                 return get_json(self.base + path, payload=payload, headers=headers,
-                                retries=0, local=self.local)
+                                retries=0, local=self.local, timeout=remaining)
             except (NetworkError, OSError, ValueError) as exc:
                 last = exc
-                if isinstance(exc, NetworkError) and getattr(exc, "status", "") == "BLOCKED":
+                if isinstance(exc, NetworkError) and exc.status in {"BLOCKED", "AUTH_REQUIRED", "RATE_LIMITED"}:
                     break
-                time.sleep(min(8, 0.6 * 2 ** attempt))
+                delay = 0.6 * 2 ** attempt
+                if attempt == 2 or time.monotonic() + delay >= deadline:
+                    break
+                time.sleep(delay)
         self._record(False, str(last))
         raise ProviderUnavailable(f"Gateway indisponível: {last}")
 
     # --- cache ------------------------------------------------------------
     @staticmethod
     def _key(model, payload):
-        raw = json.dumps({"m": model, "p": payload}, sort_keys=True, ensure_ascii=False)
+        raw = json.dumps({"v": 2, "m": model, "p": payload}, sort_keys=True, ensure_ascii=False)
         return hashlib.sha256(raw.encode()).hexdigest()
 
     def _cache_get(self, key):
@@ -165,22 +182,40 @@ class Client:
     # --- public API -------------------------------------------------------
     def health(self):
         """GET /models. Returns a diagnostic dict; never raises for connectivity."""
-        self.validate()
+        if not self.configured():
+            return {"configured": False, "status": "NOT_CONFIGURED", "reachable": False,
+                    "fallback": "deterministic"}
         info = {"base": self.base, "model": self.model, "local": self.local,
-                "authorized": self.local or self.remote_allowed, "reachable": False}
+                "authorized": self.local or self.remote_allowed, "reachable": False,
+                "configured": True, "fallback": "deterministic"}
+        started = time.monotonic()
         try:
+            self.validate()
             headers = {"Authorization": "Bearer " + self.key} if self.key else {}
-            data = get_json(self.base + "/models", headers=headers, retries=0, local=self.local)
-            ids = [m.get("id") for m in data.get("data", []) if isinstance(m, dict)]
-            info.update(reachable=True, models=ids[:40], model_available=self.model in ids,
+            data = get_json(self.base + "/models", headers=headers, retries=0, local=self.local,
+                            timeout=min(5, self.timeout))
+            if not isinstance(data.get("data"), list):
+                raise ValueError("Lista de modelos inválida.")
+            entries = [m for m in data["data"] if isinstance(m, dict) and isinstance(m.get("id"), str)]
+            ids = [m["id"] for m in entries]
+            available = {m["id"] for m in entries if m.get("available") is not False}
+            info.update(reachable=True, models=ids[:40], model_available=self.model in available,
+                        status="MODEL_LIST_VERIFIED" if self.model in available else "DEGRADED",
                         breaker_open=self.breaker_open(),
-                        free_alias_available="nexus-free" in ids)
-        except Exception as exc:  # noqa: BLE001 - diagnostic must not explode
-            info.update(error=str(exc)[:200], breaker_open=self.breaker_open())
+                        free_alias_available="nexus-free" in available)
+        except NetworkError as exc:
+            info.update(error=str(exc), status=exc.status, http_status=exc.http_status, reason=exc.reason)
+        except (ValueError, AttributeError, TypeError, KeyError):
+            info.pop("base", None)
+            info.update(error="Configuração inválida ou resposta de modelos incompatível.", status="DEGRADED")
+        info.update(breaker_open=self.breaker_open(), latency_ms=round((time.monotonic() - started) * 1000))
         return info
 
-    def chat_json(self, system, user, required, *, max_tokens=None, temperature=0.0, retry_schema=True):
+    def chat_json(self, system, user, required, *, max_tokens=None, temperature=0.0,
+                  retry_schema=True, use_cache=True):
         """Send a chat request and return a schema-validated dict."""
+        self.last_model = None
+        self.last_usage = None
         self.validate()
         if not self.configured():
             raise ProviderUnavailable("Gateway de IA não configurado.")
@@ -194,10 +229,11 @@ class Client:
                          {"role": "user", "content": user}],
         }
         key = self._key(self.model, payload)
-        cached = self._cache_get(key)
+        cached = self._cache_get(key) if use_cache else None
         if cached is not None:
-            self._account(self.model, {}, 0.0, True, cached=True)
-            return cached
+            self.last_model = cached["model"]
+            self._account(self.last_model or self.model, {}, 0.0, True, cached=True)
+            return cached["decision"]
 
         started = time.monotonic()
         result = self._post("/chat/completions", payload)
@@ -207,11 +243,11 @@ class Client:
         except (KeyError, IndexError, TypeError):
             self._record(False, "resposta sem choices")
             raise ProviderUnavailable("Resposta do gateway em formato inesperado.") from None
-        usage = result.get("usage", {}) or {}
+        usage = _token_usage(result)
         try:
             parsed = json.loads(content)
             _validate(parsed, required)
-        except (ValueError, SchemaError) as exc:
+        except (TypeError, ValueError, SchemaError) as exc:
             self._record(False, f"schema: {exc}")
             if retry_schema:
                 payload["messages"].append({"role": "assistant", "content": str(content)[:1500]})
@@ -220,18 +256,50 @@ class Client:
                     "content": "A resposta anterior violou o schema. Responda apenas com JSON "
                                "válido contendo as chaves: " + ", ".join(required) + "."})
                 result2 = self._post("/chat/completions", payload)
+                for name, count in _token_usage(result2).items():
+                    usage[name] = usage.get(name, 0) + count
                 try:
                     parsed = json.loads(result2["choices"][0]["message"]["content"])
                     _validate(parsed, required)
-                    usage = result2.get("usage", usage)
+                    result = result2
                 except (KeyError, IndexError, TypeError, ValueError, SchemaError) as exc2:
+                    self._account(self.model, usage, time.monotonic() - started, False)
                     raise SchemaError(f"Resposta inválida após retry: {exc2}") from None
             else:
+                self._account(self.model, usage, time.monotonic() - started, False)
                 raise SchemaError(str(exc)) from None
         self._record(True)
-        self._account(self.model, usage, time.monotonic() - started, True)
-        self._cache_put(key, parsed)
+        model = result.get("model")
+        if isinstance(model, str) and re.fullmatch(r"[A-Za-z0-9_.:/@+-]{1,180}", model):
+            self.last_model = model
+        self._account(self.last_model or self.model, usage, time.monotonic() - started, True)
+        self.last_usage = usage
+        if use_cache:
+            self._cache_put(key, {"model": self.last_model, "decision": parsed})
         return parsed
+
+    def diagnostic(self, infer=False):
+        info = self.health()
+        info["inference"] = {"status": "SKIPPED"}
+        if not infer:
+            return info
+        if not self.local or self.model != "nexus-local":
+            info["inference"] = {"status": "BLOCKED", "reason": "Use o alias nexus-local no gateway de loopback."}
+            return info
+        if not info.get("model_available"):
+            return info
+        started = time.monotonic()
+        try:
+            reply = self.chat_json("Reply only with a JSON object.",
+                                   'Return the JSON object {"probe":"wdte"} and nothing else.',
+                                   ["probe"], max_tokens=64, retry_schema=False, use_cache=False)
+            if reply != {"probe": "wdte"}:
+                raise SchemaError("Conteúdo inesperado para a sonda.")
+            info["inference"] = {"status": "PASS", "model": self.last_model, "usage": self.last_usage,
+                                 "latency_ms": round((time.monotonic() - started) * 1000)}
+        except ProviderUnavailable as exc:
+            info["inference"] = {"status": "DEGRADED", "reason": str(exc)}
+        return info
 
     def embed(self, texts):
         """Optional embeddings. Returns list of vectors or None when unsupported."""
@@ -250,6 +318,14 @@ class Client:
             return [item["embedding"] for item in data]
         except (KeyError, TypeError, ValueError):
             return None
+
+
+def _token_usage(response):
+    usage = response.get("usage") if isinstance(response, dict) else None
+    if not isinstance(usage, dict):
+        return {}
+    return {key: count for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+            if type(count := usage.get(key)) is int and count >= 0}
 
 
 def _validate(value, required):

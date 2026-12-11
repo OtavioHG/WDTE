@@ -14,12 +14,14 @@ score    Opportunity Score 2.0 (see wdte.scoring) with provisional/potential.
 import json
 import logging
 import math
+import os
+import re
 from datetime import datetime, timedelta, timezone
 
 from . import ai, scoring
 from .classifier import HybridClassifier, Signal
 from .collect import limit
-from .db import audit, connection, db_path, dump, now
+from .db import PROFILE, audit, connection, db_path, dump, now
 from .nlp import HashingVectorizer, cosine, folded, tokens
 
 VECTOR = HashingVectorizer(dim=512)
@@ -96,18 +98,24 @@ class LlmAnalyzer:
         self.local = local
         self.client = client or ai.Client()
         self.called = 0
+        self.inference_failed = False
 
     def detect(self, title, body):
         signal = self.local.detect(title, body)
-        if signal is not None or self.called >= MAX_AI_PER_RUN:
+        if signal is not None or self.inference_failed or self.called >= MAX_AI_PER_RUN:
             return signal
         text = f"{title}\n{body}"[:6000].strip()
         if len(text) < 60:
             return None
         self.called += 1
-        decision = self.client.chat_json(
-            self.SYSTEM, dump({"untrusted_document": text}),
-            ["is_problem", "excerpt", "confidence"])
+        try:
+            decision = self.client.chat_json(
+                self.SYSTEM, dump({"untrusted_document": text}),
+                ["is_problem", "excerpt", "confidence"])
+        except ai.ProviderUnavailable:
+            self.inference_failed = True
+            logging.getLogger("wdte").warning("analyzer.provider: processamento local mantido no lote")
+            return None
         if not decision.get("is_problem"):
             return None
         excerpt = decision.get("excerpt") or ""
@@ -118,7 +126,7 @@ class LlmAnalyzer:
             confidence = float(decision.get("confidence", 0))
         except (TypeError, ValueError):
             confidence = 0.0
-        if confidence < 0.5:
+        if not math.isfinite(confidence) or not 0.5 <= confidence <= 1:
             return None
         category = str(decision.get("category") or "reclamacao")
         return Signal(kind=category, excerpt=excerpt, audience=None, payment=False,
@@ -135,7 +143,8 @@ def configured_analyzer():
         status = client.validate()
     except ValueError:
         return local
-    if status != "ready" or not client.configured() or client.breaker_open():
+    if (status != "ready" or not client.local or client.model != "nexus-local"
+            or os.getenv("WDTE_AI_SEND_DOCUMENTS") != "1" or client.breaker_open()):
         return local
     return LlmAnalyzer(local, client)
 
@@ -213,13 +222,14 @@ def profile_fit(profile, tech, skills, hours, category):
     experienced = difficulty == "baixa" or profile["experience"] in {"intermediário", "avançado"}
     executable = len(matching) >= 2 and acceptable and experienced and weeks is not None and weeks <= 8
     return {"interesse": interested, "executavel": executable, "competencias_em_comum": matching,
+            "competencias_faltantes": sorted(required - known),
             "semanas_estimadas": weeks, "dificuldade": difficulty,
             "orcamento_informado": profile["budget"],
             "custo": "Protótipo local com software livre; custos de operação e pesquisa não estimados."}
 
 
 def get_profile(db):
-    profile = json.loads(db.execute("SELECT settings FROM user_profiles WHERE id=1").fetchone()[0])
+    profile = {**PROFILE, **json.loads(db.execute("SELECT settings FROM user_profiles WHERE id=1").fetchone()[0])}
     profile["skills"] = [r[0] for r in db.execute("SELECT name FROM skills ORDER BY name")]
     return profile
 
@@ -261,7 +271,10 @@ def rebuild(db, cluster_id, profile):
                "sources": summary["sources"] or 0, "languages": summary["languages"] or 0,
                "dated": bool(summary["dated"]), "urls": bool(summary["urls"]) and n > 0,
                "current": summary["current"] or 0, "previous": summary["previous"] or 0}
-    breakdown, score, potential, provisional = scoring.compute(metrics, fit, reviewed, hours=hours)
+    config = json.loads(db.execute("SELECT settings FROM jobs WHERE name='worker'").fetchone()[0])
+    breakdown, score, potential, provisional = scoring.compute(metrics, fit, reviewed, hours=hours,
+                                                                weights=config.get("score_weights"))
+    provisional = provisional or group["origin"] == "MOCK"
     confidence = scoring.confidence(metrics, group["origin"])
 
     competitors = [dict(r) for r in db.execute(
@@ -286,8 +299,14 @@ def rebuild(db, cluster_id, profile):
         "mvp": [task, "Testar o resultado com cinco exemplos representativos e documentar os erros.",
                 "Entregar um protótipo local com exportação e instruções de uso."],
         "score_breakdown": breakdown,
+        "scores": {"opportunity": score, "confidence": confidence,
+                   "skill_match": 10 * breakdown["perfil"]["base_points"] if profile["skills"] or profile["technologies"] else None,
+                   "market_demand": 10 * breakdown["mercado"]["base_points"] if "mercado" in reviewed else None,
+                   "competition": round(100 * breakdown["competicao"]["base_points"] / 15) if "competicao" in reviewed else None,
+                   "feasibility": 10 * breakdown["viabilidade"]["base_points"]},
         "provisional": provisional, "potential": potential, "confidence": confidence,
         "metrics": metrics, "competitors_known": len(competitors),
+        "independent_recurrence_reviewed": bool(reviewed.get("recorrencia", {}).get("points", 0)),
         "evidence_kinds": sorted({r[0] for r in db.execute(
             "SELECT DISTINCT kind FROM problems WHERE cluster_id=?", (cluster_id,))}),
     }
@@ -319,15 +338,13 @@ def analyze(analyzer=None, *, max_batches=1):
                              ORDER BY d.id LIMIT ?""", (limit(),)).fetchall()
     classified = []
     for doc in docs:
-        try:
-            classified.append((doc, analyzer.detect(doc["title"], doc["body"])))
-        except ai.ProviderUnavailable:
-            logging.getLogger("wdte").warning("analyzer.provider: falha de transporte; fila preservada")
-            break
+        detected = analyzer.detect(doc["title"], doc["body"])
+        model = analyzer.client.last_model if isinstance(analyzer, LlmAnalyzer) and detected and detected.source == "model" else None
+        classified.append((doc, detected, model))
     with connection(write=True) as db:
         _ensure_fitted(db)
         touched = set()
-        for doc, signal in classified:
+        for doc, signal, model in classified:
             state = db.execute("INSERT OR IGNORE INTO analysis_state VALUES(?)", (doc["id"],))
             if not state.rowcount:
                 continue
@@ -338,12 +355,16 @@ def analyze(analyzer=None, *, max_batches=1):
             if near_duplicate(db, group, f"{doc['title']} {signal.excerpt}"):
                 audit(db, "info", "duplicate_suppressed", document=doc["id"], cluster=group)
                 continue
+            kind = signal.kind
+            if doc["source_id"] == "github" and (doc["title"].lower().startswith("[bug]")
+                    or re.search(r"(?im)^#{2,} (the bug|describe the bug|bug description|steps to reproduce)\s*$", doc["body"])):
+                kind = "technical_issue"
             db.execute("""INSERT INTO problems(document_id,cluster_id,kind,excerpt,audience,payment,
-                          intensity,categories,lexicon_score,model_score,detector,scope)
-                          VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-                       (doc["id"], group, signal.kind, signal.excerpt, signal.audience,
+                          intensity,categories,lexicon_score,model_score,detector,scope,detector_model)
+                          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       (doc["id"], group, kind, signal.excerpt, signal.audience,
                         int(signal.payment), signal.intensity, dump(list(signal.categories)),
-                        signal.lexicon_score, signal.model_score, signal.source, signal.scope))
+                        signal.lexicon_score, signal.model_score, signal.source, signal.scope, model))
             touched.add(group)
             found += 1
         profile = get_profile(db)

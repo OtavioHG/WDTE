@@ -1,6 +1,6 @@
 # API local WDTE 2.0
 
-Base local: `http://127.0.0.1:8765/api`. Envie JSON com `Content-Type: application/json`, exceto na importação CSV. Erros retornam `{"error":"mensagem"}`. A exportação do plano retorna Markdown.
+Base local: `http://127.0.0.1:8899/api`. Envie JSON com `Content-Type: application/json`, exceto na importação CSV. Erros retornam `{"error":"mensagem"}`. A exportação do plano retorna Markdown.
 
 | Método | Rota | Uso |
 |---|---|---|
@@ -32,6 +32,6 @@ Campos de perfil: `skills`, `technologies`, `interests`, `budget`, `hours`, `exp
 A coleta retorna estado, contagens e mensagem por fonte. Erros de requisição usam 400, 403, 404, 409, 413 ou 415. Erros internos retornam 500.
 
 ```bash
-curl 'http://127.0.0.1:8765/api/opportunities?origin=IMPORT&size=10'
-curl -X POST 'http://127.0.0.1:8765/api/analyze' -H 'Content-Type: application/json' -d '{}'
+curl 'http://127.0.0.1:8899/api/opportunities?origin=IMPORT&size=10'
+curl -X POST 'http://127.0.0.1:8899/api/analyze' -H 'Content-Type: application/json' -d '{}'
 ```

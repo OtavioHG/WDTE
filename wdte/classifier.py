@@ -59,16 +59,6 @@ class Signal:
                 "source": self.source, "scope": self.scope}
 
 
-def _spans(text, pattern, limit=2):
-    out = []
-    for match in pattern.finditer(text):
-        start = max(0, match.start() - 140)
-        out.append(text[start:match.end() + 220].strip())
-        if len(out) >= limit:
-            break
-    return out
-
-
 def sentences(text, minimum=30, cap=80):
     return [part.strip() for part in SENTENCE.split(text or "") if len(part.strip()) >= minimum][:cap]
 
@@ -83,9 +73,9 @@ class LexiconAnalyzer:
         for name, patterns in lexicon.COMPILED.items():
             best = 0
             for pattern, weight in patterns:
-                if pattern.search(normalized):
+                if match := pattern.search(normalized):
                     best = max(best, weight)
-                    spans.extend(_spans(normalized, pattern, 1))
+                    spans.append((max(0, match.start() - 140), min(len(normalized), match.end() + 220)))
             if best:
                 hits[name] = best
 
@@ -100,24 +90,23 @@ class LexiconAnalyzer:
             return None, 0.0, [], False, ""
 
         primary = categories[0] if categories else "pagamento"
-        excerpt = _best_excerpt(spans, normalized)
+        excerpt = _best_excerpt(spans, combined, normalized)
         return primary, score, categories, payment, excerpt
 
 
-def _best_excerpt(spans, fallback_text):
-    for span in spans:
-        if 18 <= len(span) <= 420:
-            return span
-    for span in spans:
-        if span:
-            return span[:420]
-    return fallback_text[:420]
+def _best_excerpt(spans, text, normalized):
+    offsets = range(len(text) + 1) if len(text) == len(normalized) else [
+        index for index, char in enumerate(text) for _ in folded(char)
+    ] + [len(text)]
+    excerpts = [text[offsets[start]:offsets[end]].strip() for start, end in spans]
+    return next((span for span in excerpts if 18 <= len(span) <= 420), text.strip()[:420])
 
 
 class HybridClassifier:
     """Dual-path (document + sentence) detector with calibrated thresholds."""
 
     DEFAULTS = {"t_doc": 0.55, "t_sent": 0.60, "w_model": 0.6, "w_lexicon": 0.4}
+    MODEL_ONLY_THRESHOLD = 0.95
 
     def __init__(self, model_path=MODEL_PATH):
         self.lexicon = LexiconAnalyzer()
@@ -192,6 +181,11 @@ class HybridClassifier:
             return True, doc
         if sent and sent["combined"] >= self.config["t_sent"]:
             return True, sent
+        if not doc["excerpt"] and doc["model"] >= self.MODEL_ONLY_THRESHOLD:
+            excerpts = [part for part in [title.strip(), *sentences(body)] if part]
+            if excerpts:
+                excerpt = max(excerpts, key=self._model)[:420]
+                return True, {**doc, "excerpt": excerpt, "combined": doc["model"], "scope": "sentence"}
         return False, None
 
     def detect(self, title, body):

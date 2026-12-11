@@ -3,11 +3,12 @@ import math
 import re
 from datetime import datetime, timedelta, timezone
 
-from .collect import clean, evidence_url
+from .collect import clean, evidence_url, ready, unavailable_status
 from .db import SETTINGS, audit, connection, dump, now
 from .intelligence import WEIGHTS, get_profile, rebuild
 from .scoring import REVIEWABLE
 from .network import feed_url
+from .storage import LockBusy, lock
 
 ORIGINS = {"LIVE", "IMPORT", "MOCK"}
 JSON_FIELDS = {"detail", "settings", "config"}
@@ -32,7 +33,7 @@ def serial(row):
 
 def query_page(kind, *, q="", page=1, size=20, origin="", minimum=0, favorite=False, selected=False,
                days=None, provisional=None):
-    if origin and origin not in ORIGINS:
+    if origin and origin not in ORIGINS | {"REAL"}:
         raise ValueError("Origem inválida.")
     if not 1 <= page <= 100000 or not 1 <= size <= 100 or not 0 <= minimum <= 100 or len(q) > 180:
         raise ValueError("Filtros ou paginação inválidos.")
@@ -46,7 +47,9 @@ def query_page(kind, *, q="", page=1, size=20, origin="", minimum=0, favorite=Fa
     if q.strip():
         where.append("(" + " OR ".join(f"instr(lower({field}),lower(?))>0" for field in search) + ")")
         values.extend([q.strip()] * len(search))
-    if origin and origin_field:
+    if origin == "REAL" and origin_field:
+        where.append(f"{origin_field} IN ('LIVE','IMPORT')")
+    elif origin and origin_field:
         where.append(f"{origin_field}=?")
         values.append(origin)
     if kind == "opportunities":
@@ -83,7 +86,7 @@ def opportunity(key, evidence_page=1):
             raise LookupError("Oportunidade inexistente.")
         result = serial(row)
         result["evidence"] = [dict(r) for r in db.execute("""SELECT d.id,d.source_id,d.url,d.origin,d.title,d.published_at,
-                           d.collected_at,d.language,p.excerpt,p.kind FROM evidence e
+                           d.collected_at,d.language,p.excerpt,p.kind,p.detector,p.detector_model FROM evidence e
                            JOIN raw_documents d ON d.id=e.document_id JOIN problems p ON p.document_id=d.id
                            WHERE e.opportunity_id=? ORDER BY d.id LIMIT 50 OFFSET ?""", (key, (evidence_page - 1) * 50))]
         result["competitors"] = [serial(r) for r in db.execute(
@@ -188,6 +191,11 @@ def profile(data=None):
               "interests": string_list(data, "interests"), "technologies": string_list(data, "technologies")}
     skills = string_list(data, "skills")
     with connection(write=True) as db:
+        previous = get_profile(db)
+        for field in ("learning", "preferences"):
+            fields[field] = string_list(data, field) if field in data else previous[field]
+        for field in ("computing_resources", "financial_goals"):
+            fields[field] = text_value(data, field, 500) if field in data else previous[field]
         db.execute("UPDATE user_profiles SET settings=? WHERE id=1", (dump(fields),))
         db.execute("DELETE FROM skills")
         db.executemany("INSERT INTO skills VALUES(?)", [(item,) for item in skills])
@@ -199,34 +207,83 @@ def profile(data=None):
 
 
 def settings(data=None):
+    from .telegram import configured as telegram_configured
+
     with connection(write=data is not None) as db:
         row = db.execute("SELECT * FROM jobs WHERE name='worker'").fetchone()
         configured = {**SETTINGS, **json.loads(row["settings"])}
+        configured.setdefault("score_weights", WEIGHTS)
         if data is not None:
             for field, low, high in (("interval_minutes", 5, 10080), ("min_score", 0, 100),
                                      ("daily_hour", 0, 23), ("weekly_day", 0, 6)):
                 configured[field] = bounded_int(data.get(field, configured[field]), low, high, field)
-            enabled = data.get("telegram_enabled", configured["telegram_enabled"])
-            if type(enabled) is not bool:
-                raise ValueError("telegram_enabled deve ser booleano.")
-            configured["telegram_enabled"] = enabled
+            for field in ("telegram_enabled", "worker_paused"):
+                value = data.get(field, configured[field])
+                if type(value) is not bool:
+                    raise ValueError(f"{field} deve ser booleano.")
+                configured[field] = value
+            weights = data.get("score_weights", configured["score_weights"])
+            if (not isinstance(weights, dict) or weights.keys() != WEIGHTS.keys()
+                    or any(type(value) is not int or not 0 <= value <= 100 for value in weights.values())
+                    or sum(weights.values()) != 100):
+                raise ValueError("Informe todos os pesos como inteiros entre 0 e 100 somando 100.")
+            rebuild_scores = weights != configured["score_weights"]
+            configured["score_weights"] = weights
             db.execute("UPDATE jobs SET settings=? WHERE name='worker'", (dump(configured),))
+            if rebuild_scores:
+                operator = get_profile(db)
+                for group in db.execute("SELECT id FROM problem_clusters"):
+                    rebuild(db, group["id"], operator)
             audit(db, "info", "settings_updated")
-        return {**configured, "last_run": row["last_run"], "worker_status": row["status"]}
+        heartbeat = row["heartbeat"]
+        active = False
+        if heartbeat and datetime.now(timezone.utc) - datetime.fromisoformat(heartbeat) < timedelta(seconds=75):
+            try:
+                with lock(tag="worker"):
+                    pass
+            except LockBusy:
+                active = True
+        next_run = datetime.now(timezone.utc)
+        if row["last_run"]:
+            next_run = datetime.fromisoformat(row["last_run"]) + timedelta(minutes=configured["interval_minutes"])
+        return {**configured, "last_run": row["last_run"], "worker_status": row["status"],
+                "worker_active": active, "worker_heartbeat": heartbeat,
+                "telegram_configured": telegram_configured(),
+                "next_run": next_run.isoformat() if active and not configured["worker_paused"] else None}
 
 
 def sources():
     with connection() as db:
-        return [serial(row) for row in db.execute("SELECT id,label,status,kind,config,checked_at,message FROM sources ORDER BY label")]
+        rows = [dict(row) for row in db.execute("""SELECT s.id,s.label,s.status,s.kind,s.config,s.checkpoint,s.checked_at,s.message,
+                (SELECT r.finished_at FROM collection_runs r WHERE r.source_id=s.id AND r.status='LIVE'
+                 ORDER BY r.id DESC LIMIT 1) AS last_success
+                FROM sources s ORDER BY s.label""")]
+    for row in rows:
+        row["config"] = json.loads(row["config"])
+        resume = json.loads(row.pop("checkpoint")).get("not_before")
+        row["retry_at"] = resume
+        row["configured"] = ready(row["kind"], row["config"])
+        if not row["configured"]:
+            row["status"] = unavailable_status(row["kind"], row["config"])
+        elif resume and resume > datetime.now(timezone.utc).timestamp():
+            row["status"] = "RATE_LIMITED"
+        elif row["status"] == "LIVE":
+            row["status"] = "OPERATIONAL"
+        elif row["status"] == "NOT_CONFIGURED":
+            row["status"] = "DEGRADED"
+            row["message"] = "Configuração pronta. Aguardando primeira coleta comprovada."
+    return rows
 
 
 def configure_source(key, data):
-    with connection(write=True) as db:
-        row = db.execute("SELECT kind FROM sources WHERE id=?", (key,)).fetchone()
+    if not re.fullmatch(r"[a-z-]{2,45}", key):
+        raise ValueError("Fonte inválida.")
+    with lock(exclusive=True, tag=f"source-{key}"), connection(write=True) as db:
+        row = db.execute("SELECT kind,checkpoint FROM sources WHERE id=?", (key,)).fetchone()
         if not row:
             raise LookupError("Fonte inexistente.")
-        if db.execute("SELECT 1 FROM collection_runs WHERE source_id=? AND status='RUNNING'", (key,)).fetchone():
-            raise ValueError("A coleta desta fonte está em execução.")
+        db.execute("""UPDATE collection_runs SET status='DEGRADED',finished_at=?,message='Execução interrompida'
+                      WHERE source_id=? AND status='RUNNING'""", (now(), key))
         if row["kind"] in {"feed", "manual"} and key != "import":
             url = data.get("url", "")
             if not isinstance(url, str):
@@ -261,20 +318,25 @@ def configure_source(key, data):
             kind = row["kind"]
         else:
             raise ValueError("Configure este conector pelas variáveis do ambiente.")
-        db.execute("""UPDATE sources SET config=?,checkpoint='{}',kind=?,status='NOT_CONFIGURED',
-                      checked_at=NULL,message='' WHERE id=?""", (dump(config), kind, key))
+        resume = json.loads(row["checkpoint"]).get("not_before")
+        checkpoint = {"not_before": resume} if resume and resume > datetime.now(timezone.utc).timestamp() else {}
+        db.execute("""UPDATE sources SET config=?,checkpoint=?,kind=?,status='NOT_CONFIGURED',
+                      checked_at=NULL,message='' WHERE id=?""", (dump(config), dump(checkpoint), kind, key))
         audit(db, "info", "source_configured", source=key)
     return {"id": key, "config": config}
 
 
 def overview():
+    connectors = {}
+    for source in sources():
+        status = source["status"]
+        connectors[status] = connectors.get(status, 0) + 1
     with connection() as db:
         counts = {row["origin"]: dict(row) for row in db.execute("""SELECT origin,count(*) AS documents,
                   sum(EXISTS(SELECT 1 FROM problems p WHERE p.document_id=d.id)) AS problems
                   FROM raw_documents d GROUP BY origin""")}
         buckets = [dict(row) for row in db.execute("""SELECT c.origin,o.priority,count(*) AS total
                    FROM opportunities o JOIN problem_clusters c ON c.id=o.id GROUP BY c.origin,o.priority""")]
-        connectors = {r["status"]: r["n"] for r in db.execute("SELECT status,count(*) AS n FROM sources GROUP BY status")}
         pending = db.execute("""SELECT count(*) FROM raw_documents d LEFT JOIN analysis_state a ON a.document_id=d.id
                                 WHERE a.document_id IS NULL""").fetchone()[0]
         return {"origins": counts, "buckets": buckets, "connectors": connectors, "pending": pending,
@@ -284,12 +346,12 @@ def overview():
 def report(period="weekly"):
     if period not in ("daily", "weekly"):
         raise ValueError("Use daily ou weekly.")
-    rows = query_page("opportunities", size=20, days=1 if period == "daily" else 7)["items"]
+    days = 1 if period == "daily" else 7
     body = [f"# WDTE — Relatório {'diário' if period == 'daily' else 'semanal'}", f"Gerado em UTC: {now()}",
             "O período considera o momento em que a evidência entrou no banco.", ""]
     for origin in ("LIVE", "IMPORT", "MOCK"):
         body.extend([f"## {origin}", ""])
-        matches = [row for row in rows if row["origin"] == origin]
+        matches = query_page("opportunities", size=20, days=days, origin=origin)["items"]
         if not matches:
             body.append("Sem oportunidades na seleção do período.")
         for row in matches:

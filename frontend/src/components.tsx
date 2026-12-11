@@ -15,7 +15,9 @@ export const scoreLabels: Record<string, string> = {
 const statusLabels: Record<string, string> = {
   LIVE: 'Ao vivo', IMPORT: 'Importado', MOCK: 'Simulado', DEGRADED: 'Degradado',
   NOT_CONFIGURED: 'Sem configuração', BLOCKED: 'Bloqueado', RUNNING: 'Em execução', OK: 'Operacional',
-  PENDING: 'Pendente',
+  PENDING: 'Pendente', OPERATIONAL: 'Operacional', AUTH_REQUIRED: 'Requer credenciais',
+  RATE_LIMITED: 'Limite de requisições', UNAVAILABLE: 'Indisponível',
+  MODEL_LIST_VERIFIED: 'Lista de modelos verificada', NOT_VERIFIED: 'Aguardando confirmação',
 }
 
 export function Badge({ value }: { value: string }) {
@@ -53,7 +55,7 @@ export function Toolbar({ q, setQ, origin, setOrigin, minimum, setMinimum }: {
   return <div className="filters">
     <input aria-label="Filtrar resultados" placeholder="Filtrar resultados…" value={q} onChange={e => setQ(e.target.value)} />
     {setOrigin && <select aria-label="Origem" value={origin} onChange={e => setOrigin(e.target.value)}>
-      <option value="">Todas as origens</option><option value="LIVE">Coleta direta</option>
+      <option value="REAL">Coletados e importados</option><option value="LIVE">Coleta direta</option>
       <option value="IMPORT">Importado</option><option value="MOCK">Simulado</option>
     </select>}
     {setMinimum && <select aria-label="Score mínimo" value={minimum} onChange={e => setMinimum(e.target.value)}>
@@ -144,18 +146,26 @@ export function OpportunitySheet({ id, close, update }: { id: number; close: () 
           </button>
           <a className="button secondary" href={`/api/opportunities/${id}/plan`} download><ArrowDownToLine size={15} /> Exportar plano</a>
         </div>
-        <section className="sheet-section"><h3>Problema observado</h3><blockquote>{detail.problem}</blockquote><p>Público-alvo · {detail.audience}</p></section>
+        <section className="sheet-section"><h3>Problema observado</h3><blockquote>{detail.problem}</blockquote><p>Público-alvo · {detail.audience}</p>
+          {detail.evidence_kinds?.includes('technical_issue') && <p>Inclui relato técnico de produto.</p>}
+        </section>
         <section className="sheet-section"><h3>Composição do score</h3><div className="score-list">
           {Object.entries(detail.score_breakdown).map(([key, score]) => <div key={key}>
             <span>{scoreLabels[key] || key}</span><b>{score.points}/{score.max}</b><small>{score.reason} {score.url && <a href={score.url} target="_blank" rel="noreferrer">Fonte <ExternalLink size={10}/></a>}</small>
           </div>)}</div>
+          {detail.scores && <dl className="score-list">
+            {Object.entries({ skill_match: 'Aderência', market_demand: 'Mercado', competition: 'Lacuna competitiva',
+              feasibility: 'Viabilidade estimada' }).map(([key, label]) => <div key={key}>
+                <dt>{label}</dt><dd>{detail.scores?.[key] == null ? 'Desconhecido' : `${detail.scores[key]}/100`}</dd>
+              </div>)}
+          </dl>}
           <details className="score-review"><summary>Revisar critério com evidência</summary>
             <form className="form-grid" onSubmit={saveAssessment}>
               <label>Critério<select name="criterion" value={criterion} onChange={e => setCriterion(e.target.value)}>
                 {['competicao','mercado','viabilidade','recorrencia'].map(key => <option key={key} value={key}>{scoreLabels[key]}</option>)}
               </select></label>
-              <label>Pontos (0–{detail.score_breakdown[criterion].max})<input name="points" type="number" min={0}
-                max={detail.score_breakdown[criterion].max} required/></label>
+              <label>Pontos (0–{detail.score_breakdown[criterion].base_max ?? detail.score_breakdown[criterion].max})<input name="points" type="number" min={0}
+                max={detail.score_breakdown[criterion].base_max ?? detail.score_breakdown[criterion].max} required/></label>
               <label className="full">Link da evidência<input name="url" type="url" required maxLength={1800}/></label>
               <label className="full">Justificativa<textarea name="reason" rows={2} required maxLength={500}/></label>
               <button className="button secondary" disabled={busy}>Salvar revisão</button>
@@ -165,7 +175,8 @@ export function OpportunitySheet({ id, close, update }: { id: number; close: () 
         <section className="sheet-section"><h3>Evidências originais</h3><ul className="evidence">
           {o.evidence.map(e => <li key={e.id}>
             {e.origin === 'MOCK' ? <strong>{e.title}</strong> : <a href={e.url} target="_blank" rel="noreferrer">{e.title} <ExternalLink size={13} /></a>}
-            <p>{e.excerpt}</p><small>{e.source_id} · {e.language} · {localDate(e.published_at)}</small>
+            <p>{e.excerpt}</p><small>{e.source_id} · {e.language} · {localDate(e.published_at)}
+              {e.detector && ` · ${e.detector_model || e.detector}`}</small>
           </li>)}</ul>
           {o.frequency > 50 && <Pagination data={{items: o.evidence, total: o.frequency, size: 50, page: evidencePage}} change={setEvidencePage}/>}
         </section>
@@ -175,6 +186,7 @@ export function OpportunitySheet({ id, close, update }: { id: number; close: () 
           <p>{detail.difficulty} · {detail.effort_hours} h estimadas · {detail.fit.semanas_estimadas ?? '—'} semanas no seu ritmo</p>
           <p>{detail.fit.interesse ? 'Compatível com seus interesses.' : 'Interesse ainda não confirmado.'} {detail.fit.executavel ? 'Executável no perfil atual.' : 'Execução requer revisão do perfil ou escopo.'}</p>
           <p>{detail.fit.custo}</p>
+          {!!detail.fit.competencias_faltantes?.length && <p>Competências a desenvolver · {detail.fit.competencias_faltantes.join(', ')}</p>}
         </section>
         {([['Plano de MVP', detail.mvp], ['Estratégia de validação', detail.validation], ['Riscos', detail.risks]] as const).map(([label, values]) =>
           <section className="sheet-section" key={label}><h3>{label}</h3><ol>{values.map(value => <li key={value}>{value}</li>)}</ol></section>)}
