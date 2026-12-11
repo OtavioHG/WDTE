@@ -9,7 +9,7 @@ flowchart LR
   Public["APIs e feeds autorizados"] --> Collector["Conectores HTTPS"]
   Files["CSV ou JSON"] --> Normalize["Normalização e deduplicação"]
   Collector --> Normalize
-  Normalize --> DB[("SQLite • WAL • schema v5")]
+  Normalize --> DB[("SQLite • WAL • schema v6")]
   DB --> Queue["Fila de tarefas"]
   Queue --> Detect["Detector híbrido"]
   Detect -. "opcional" .-> Gateway["Gateway OpenAI-compatible"]
@@ -109,3 +109,13 @@ Python usa apenas biblioteca padrão (`sqlite3`, `http.client`, `http.server`,
 `argparse`, `unittest`). Frontend usa React, TypeScript, Vite, componentes Radix e
 CSS do projeto. A combinação compila sem dependências Python e roda no hardware
 alvo (Ryzen 3 2200G) sem servidor de modelo.
+
+## Operação auditada em dezembro de 2026
+
+O schema v6 acrescenta heartbeat, contadores de coleta e proveniência de modelo em análises assistidas. Um worker ativo usa lock próprio e pode operar ao lado do dashboard no SQLite em WAL. O status do último ciclo, a atividade observada pelo heartbeat e a saúde das fontes são sinais separados. A fila é persistente e as tarefas pendentes podem ser canceladas.
+
+O score preserva critérios e revisões na escala base e repondera as contribuições durante a gravação do ranking. O detector local opera sem rede. O NEXUS entra apenas como segunda camada para documentos sem sinal local quando o modelo gratuito local está autorizado. O estágio comercial exige verificação humana das alternativas e das evidências de mercado. Consulte [Score](OPPORTUNITY_SCORE.md) e [NEXUS](NEXUS_INTEGRATION.md).
+
+## Release boundaries
+
+The development checkout contains source and regression fixtures. The public portable build ships the backend, migrations, model and compiled dashboard. Runtime state, including SQLite, operator credentials, notifications and job history, is created locally.

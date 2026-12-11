@@ -33,3 +33,7 @@ WAL, transações, ingestão idempotente e bloqueios de processo protegem reexec
 | Importação | Até 2 MB e 5.000 registros |
 | Página da API | Até 100 itens |
 | Requisições concorrentes | Até 16 |
+
+## Private vulnerability reports
+
+Use GitHub private vulnerability reporting when enabled. If the option is unavailable, contact the maintainer privately before sharing evidence. Include the affected version, reproduction steps using test data and the impact. Redact tokens, local paths and customer data.

@@ -1,81 +1,63 @@
-# WDTE 3.0 — Why Doesn’t This Exist?
+# WHYDOESNTTHISEXIST? · WDTE
 
-Radar de oportunidades comerciais: coleta relatos públicos de problemas, decide
-quais expressam demanda real, agrupa necessidades semelhantes, pontua o potencial
-comercial com evidências rastreáveis e entrega um plano de MVP.
+[Leia em português](README.pt-BR.md) · [Installation](INSTALLATION.md) · [Quick start](QUICKSTART.md) · [Architecture](ARCHITECTURE.md)
 
-## O que mudou na 3.0
+WDTE is an AI-assisted market intelligence and opportunity discovery engine. It turns recurring problems in public discussions into ranked hypotheses for products, services and freelance projects, with links back to the evidence.
 
-- **Motor híbrido de detecção** — léxico de demanda (9 categorias, EN/PT) + modelo
-  estatístico calibrado, avaliado nos níveis documento e sentença. Recall medido
-  subiu de 33% para 50% no corpus de avaliação. Ver `INTELLIGENCE.md`.
-- **Opportunity Score 2.0** — 9 critérios cujos tetos somam exatamente 100 pontos.
-  Distingue **score provisório** de **score validado com fonte**. O teto automático
-  agora é 100, não 78.
-- **Camada de IA opcional** via gateway compatível com OpenAI (NEXUS AI,
-  `NEXUS_BASE_URL`/`NEXUS_API_KEY`/`NEXUS_MODEL`): cache, circuit breaker,
-  contabilidade de tokens, schema validado, trecho obrigatoriamente literal.
-- **Coletores direcionados** — GitHub passou a buscar por frase, label e reações em
-  vez de baixar issues recentes às cegas. Conector Trustpilot adicionado.
-- **Fila de tarefas persistente** — coleta e análise saíram do ciclo HTTP.
-- **Autenticação de operador** por token quando o bind deixa o loopback.
-- **Telegram idempotente** com recibo de `message_id`, teto diário e limiar
-  recalibrado (45 em vez de 75, que era inalcançável).
-- **Inteligência competitiva** com procedência obrigatória: preço e funcionalidade
-  só existem se foram observados em uma URL, com data.
+**Version 3.0.0 · pre-release.** The engine runs locally with Python and SQLite. An optional OpenAI-compatible NEXUS AI gateway can augment analysis. The local detector remains available without gateway credentials.
 
-## Executar no Linux
+## What you can use
 
-Requisitos para compilar: Python 3.11+, Node.js 22.12+ e npm. A distribuição
-portátil inclui o dashboard compilado e precisa apenas de Python.
+| Status | Capabilities |
+| --- | --- |
+| Implemented | Connector and file ingestion, text normalization, deduplication, bilingual problem detection, clustering, evidence-linked ranking, CLI, local HTTP API, React dashboard, SQLite backups and persistent task queue |
+| Optional integrations | Telegram Bot API notifications and NEXUS AI diagnostics and structured inference. Configuration and successful delivery or inference determine operational status |
+| Experimental | Classifier coverage on independent data, paraphrase clustering and enrichment through an AI gateway |
+| Planned | Expanded source validation, stronger independent evaluation and easier unattended deployment. See the [roadmap](ROADMAP.md) |
 
-```bash
-scripts/install.sh              # ou scripts/install.sh --prebuilt
-scripts/wdte demo               # dados explícitos de demonstração (MOCK)
-scripts/wdte dashboard          # http://127.0.0.1:8765
+```mermaid
+flowchart LR
+    Sources["Public APIs, authorized feeds, imports"] --> Collect["Collectors and normalization"]
+    Collect --> Store[("SQLite documents, jobs and evidence")]
+    Store --> Detect["Deduplication, detection and clustering"]
+    Nexus["Optional local NEXUS AI"] -.-> Detect
+    Detect --> Store
+    Worker["Persistent worker"] --> Store
+    Store --> API["Local HTTP API and CLI"]
+    API --> UI["React dashboard"]
+    Worker --> TG["Optional Telegram notifications"]
 ```
 
-Coleta real, sem credencial alguma:
+## Run a local demo
+
+Python 3.11+ is required. Building the React dashboard from source also requires Node.js 22.12+ and npm.
 
 ```bash
+scripts/install.sh
+export WDTE_DB=data/demo.sqlite
+scripts/wdte --version
+scripts/wdte demo
+scripts/wdte rank --origin MOCK --limit 5
+scripts/wdte dashboard
+```
+
+Open the loopback address printed by the dashboard. Demo opportunities are tagged `MOCK`. To inspect source health and look for newly collected evidence, run:
+
+```bash
+export WDTE_DB=data/wdte.sqlite
+scripts/wdte sources
 scripts/wdte collect --source hackernews
 scripts/wdte analyze --all
-scripts/wdte rank --limit 20
+scripts/wdte rank --origin LIVE --limit 10
+scripts/wdte status
 ```
 
-Com o gateway NEXUS AI (compatível com OpenAI, `http://127.0.0.1:8787/v1`):
+See [connector configuration](CONNECTORS.md) and the [API reference](API.md).
 
-```bash
-export NEXUS_BASE_URL=http://127.0.0.1:8787/v1
-export NEXUS_MODEL=nexus-free    # ou nexus-auto / nexus-fast / nexus-local
-export NEXUS_API_KEY=<chave do projeto>   # se o gateway exigir
-scripts/wdte ai-doctor           # valida /v1/models antes de gastar tokens
-scripts/wdte analyze --all       # camada 2 cobre o que a camada 1 não pegou
-scripts/wdte eval --split eval   # métricas no corpus de calibração
-scripts/wdte eval --split holdout # conjunto independente, de uso único
-```
+## Verification and limitations
 
-As variáveis `WDTE_AI_BASE_URL`/`WDTE_AI_MODEL`/`AI_API_KEY` continuam aceitas como
-alternativa. O WDTE funciona igual sem gateway — a camada 2 é estritamente aditiva.
+The local portfolio candidate passed **68 tests** under both unittest and pytest, the production frontend build and the dashboard DOM integration test with the real API dispatcher and temporary SQLite. See [testing instructions](TESTING.md) for reproduction and current verification limits.
 
-## Como ler os números
+Rankings express evidence strength. Market size, buyer intent and willingness to pay still need independent validation. Connectors can require authorization, credentials or operator-supplied feeds and queries. Live collection depends on provider availability. See the [source coverage notes](CONNECTORS.md).
 
-- `score` — pontos obtidos com evidência observada. Entrada desconhecida vale 0.
-- `potential` — score + o que uma revisão humana ainda pode somar (lacuna
-  competitiva e mercado). É o que mostra o que falta pesquisar.
-- `confidence` — 0–80, mede cobertura de evidência. Separado do potencial
-  comercial de propósito.
-- `LIVE` / `IMPORT` / `MOCK` — procedência de cada documento, sempre visível.
-
-## Documentação
-
-- [Inteligência, corpus e métricas](INTELLIGENCE.md)
-- [Arquitetura e score](ARCHITECTURE.md)
-- [Conectores e procedência](CONNECTORS.md)
-- [Operação e comandos](QUICKSTART.md)
-- [API local](API.md)
-- [Segurança e privacidade](SECURITY.md)
-- [Testes](TEST_REPORT.md)
-- [Benchmark](BENCHMARK.md)
-- [Validação final 3.0](WDTE-3.0-FINAL-VALIDATION.md)
-- [Próximas etapas](ROADMAP.md)
+See [contributing](CONTRIBUTING.md) for changes and [security](SECURITY.md) for private reports.

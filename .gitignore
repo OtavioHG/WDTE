@@ -16,3 +16,20 @@ wdte/static/*
 wdte/model.json.lock
 # corpus duplicado só no pacote, gerado por scripts/package.sh
 wdte/fixtures/
+
+# Local configuration, validation output and distribution artifacts
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite3*
+*.pem
+*.key
+*.log
+*.bundle
+*.tar.gz
+SHA256SUMS
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/

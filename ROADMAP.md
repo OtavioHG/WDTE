@@ -71,7 +71,7 @@ Voicepit e Problemo não têm API pública — permanecem como importação manu
 
 - Testar em outra distribuição Linux além do Arch.
 - Container opcional (o NEXUS tem `Dockerfile`; o WDTE não).
-- CI com unittest + tsc + e2e + benchmark em cada alteração.
+- Executar a CI de Python, TypeScript, Playwright e segurança no GitHub. Incluir benchmark em alterações do motor de análise.
 
 ## Não recomendado
 
