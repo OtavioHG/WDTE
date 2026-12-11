@@ -56,7 +56,7 @@ See [connector configuration](CONNECTORS.md) and the [API reference](API.md).
 
 ## Verification and limitations
 
-The local portfolio candidate passed **68 tests** under both unittest and pytest, the production frontend build and the dashboard DOM integration test with the real API dispatcher and temporary SQLite. See [testing instructions](TESTING.md) for reproduction and current verification limits.
+The local portfolio candidate passed **71 tests** under both unittest and pytest, the production frontend build and the dashboard DOM integration test with the real API dispatcher and temporary SQLite. See [testing instructions](TESTING.md) for reproduction and current verification limits.
 
 Rankings express evidence strength. Market size, buyer intent and willingness to pay still need independent validation. Connectors can require authorization, credentials or operator-supplied feeds and queries. Live collection depends on provider availability. See the [source coverage notes](CONNECTORS.md).
 
