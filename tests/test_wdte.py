@@ -397,6 +397,21 @@ jobs.run_next(1)
         self.assertEqual(exchange.call_args.kwargs["headers"]["Authorization"], "Bearer fixture")
         self.assertNotIn("Bearer", json.dumps(result))
 
+    def test_nexus_listed_alias_can_be_unavailable(self):
+        models = {"data": [{"id": "nexus-local", "available": False}]}
+        with patch("wdte.ai.get_json", return_value=models) as exchange:
+            result = ai.Client(discover_local=True).diagnostic(infer=True)
+        self.assertFalse(result["model_available"])
+        self.assertEqual(result["inference"]["status"], "SKIPPED")
+        self.assertEqual(exchange.call_count, 1)
+
+    def test_local_classifier_preserves_literal_excerpt(self):
+        title = "Conciliação"
+        body = "Nós perdemos muito tempo. Eu pagaria por um aplicativo de conciliação de faturas."
+        signal = classifier.HybridClassifier().detect(title, body)
+        self.assertIsNotNone(signal)
+        self.assertIn(signal.excerpt, f"{title}\n{body}")
+
     def test_github_search_mode_targets_labels_and_reactions(self):
         service.configure_source("github", {"query": "feature request", "labels": ["enhancement"],
                                             "min_reactions": "10", "repos": ["a/b"]})

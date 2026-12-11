@@ -19,3 +19,6 @@ include = ["wdte*"]
 
 [tool.setuptools.package-data]
 wdte = ["*.sql", "model.json", "static/*", "static/assets/*", "fixtures/*.jsonl"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
