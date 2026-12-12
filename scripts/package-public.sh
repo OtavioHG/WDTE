@@ -29,6 +29,27 @@ cp wdte/*.py wdte/[0-9][0-9][0-9].sql wdte/model.json "$root/wdte/"
 cp wdte/static/index.html "$root/wdte/static/"
 cp wdte/static/assets/index-*.js wdte/static/assets/index-*.css "$root/wdte/static/assets/"
 
+# Keep the original notices for the frontend dependencies in the compiled build.
+dependencies="$(npm --prefix frontend ls --omit=dev --all --parseable | LC_ALL=C sort -u)"
+shopt -s nullglob
+while IFS= read -r package; do
+  [[ "$package" == "$PWD/frontend/node_modules/"* ]] || continue
+  licenses=("$package"/LICENSE* "$package"/LICENCE* "$package"/COPYING* "$package"/NOTICE*)
+  if (( ${#licenses[@]} == 0 )); then
+    # npm omits the upstream MIT license for react-remove-scroll-bar 2.3.8.
+    version="$(node -p 'require(process.argv[1]).version' "$package/package.json")"
+    licenses=("frontend/licenses/${package#"$PWD/frontend/node_modules/"}@$version.txt")
+  fi
+  if [[ ! -f "${licenses[0]}" ]]; then
+    printf 'Missing license file for %s\n' "${package#"$PWD/frontend/node_modules/"}" >&2
+    exit 1
+  fi
+  for license in "${licenses[@]}"; do
+    printf '\n===== %s / %s =====\n\n' "${package#"$PWD/frontend/node_modules/"}" "${license##*/}"
+    cat -- "$license"
+  done
+done <<< "$dependencies" > "$root/THIRD-PARTY-NOTICES.txt"
+
 tar -C "$stage" -czf "$stage/$name.tar.gz" "$name"
 (
   cd "$stage"
