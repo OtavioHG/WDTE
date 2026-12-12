@@ -11,7 +11,7 @@ Ran 58 tests in 2.816s
 OK
 ```
 
-Log completo: `docs/evidence/python-tests-3.0.log`.
+Para reproduzir a suíte, consulte [Testing](TESTING.md).
 
 | Verificação | Resultado | Evidência |
 |---|---|---|
@@ -149,6 +149,6 @@ PYTHONPATH=. python scripts/benchmark.py --documents 1000
 
 [Log Python](docs/evidence/radar-supremo/tests.log) · [Build](docs/evidence/radar-supremo/frontend-build.log) · [Integração isolada](docs/evidence/radar-supremo/runtime.json). Os testes acima não usam o banco de produção para escrita.
 
-A [verificação alternativa do DOM](docs/evidence/radar-supremo/dom.log) passou com o bundle final. Ela executa React em JSDOM e usa o roteador Python e um arquivo SQLite reais via stdio. Layout em viewport, acessibilidade por navegador, screenshot e latência HTTP continuam sem comprovação. A revisão suplementar no Hacker News importou dois trechos atuais, ambos sem sinal aceito pelo detector.
+A verificação alternativa do DOM passou com o bundle final. Ela executa React em JSDOM e usa o roteador Python e um arquivo SQLite reais via stdio. Layout em viewport, acessibilidade por navegador, screenshot e latência HTTP continuam sem comprovação. A revisão suplementar no Hacker News importou dois trechos atuais, ambos sem sinal aceito pelo detector.
 
-[Instalação pré-compilada isolada](docs/evidence/radar-supremo/install.log) · [Liveness do worker](docs/evidence/radar-supremo/worker-liveness.json)
+[Instalação portátil](INSTALLATION.md).

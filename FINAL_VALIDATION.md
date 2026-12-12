@@ -19,7 +19,7 @@
 ## Evidências
 
 - [Importação](docs/evidence/import.json), [análise](docs/evidence/analysis.json), [ranking](docs/evidence/ranking-import.json) e [plano exportado](docs/evidence/plano-amostra.md).
-- [Teste do dashboard](docs/evidence/dashboard-dom.log), [Playwright](docs/evidence/playwright.log) e [registro da tentativa Hacker News](docs/evidence/hackernews-attempt.json).
+- [registro da tentativa Hacker News](docs/evidence/hackernews-attempt.json).
 - [Relatório de testes](TEST_REPORT.md) e [benchmark](BENCHMARK.md).
 - [Amostra pública original · Digital Life Concierge](https://news.ycombinator.com/item?id=43772295) · [Amostra pública original · Backup no Linux](https://news.ycombinator.com/item?id=28758415)
 

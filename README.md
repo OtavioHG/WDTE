@@ -61,3 +61,7 @@ The local portfolio candidate passed **72 tests** under both unittest and pytest
 Rankings express evidence strength. Market size, buyer intent and willingness to pay still need independent validation. Connectors can require authorization, credentials or operator-supplied feeds and queries. Live collection depends on provider availability. See the [source coverage notes](CONNECTORS.md).
 
 See [contributing](CONTRIBUTING.md) for changes and [security](SECURITY.md) for private reports.
+
+## License
+
+WDTE source code is distributed under the [MIT License](LICENSE). Third-party dependencies and source material retain their respective terms.

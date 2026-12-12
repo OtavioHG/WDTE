@@ -83,3 +83,7 @@ alternativa. O WDTE funciona igual sem gateway — a camada 2 é estritamente ad
 ## Auditoria Radar Supremo · dezembro de 2026
 
 O [relatório de validação](WDTE_FINAL_VALIDATION.md) reúne o estado operacional, as evidências do processamento real por importação, os bloqueios externos e as medições. Para iniciar os serviços e restaurar uma cópia, consulte o [guia de operação](QUICKSTART.md).
+
+## Licença
+
+O código do WDTE é distribuído sob a [licença MIT](LICENSE). Dependências e materiais de terceiros seguem os respectivos termos.
